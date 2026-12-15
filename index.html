@@ -56,7 +56,7 @@ h2{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;
 .day.out{opacity:.3}.day.we{background:color-mix(in srgb,var(--solid) 94%,var(--ac))}
 .day.today .n{background:var(--ac);color:#fff;border-radius:8px;padding:0 6px}
 .day.sel{outline:2px solid var(--ac);outline-offset:-1px}
-.day{position:relative}.day .n{font-size:12px;font-weight:600;align-self:flex-start}.lb{display:flex;gap:2px;margin-top:auto}.lb span{flex:1;height:4px;border-radius:3px}.hrt{position:absolute;top:3px;right:4px;font-size:11px}
+.day{position:relative}.day .n{font-size:12px;font-weight:600;align-self:flex-start}.lb{display:flex;gap:2px;margin-top:auto}.lb span{flex:1;min-width:0;min-height:4px;border-radius:6px;color:#fff;font:700 10px/15px Inter;padding:0 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}@media(max-width:640px){.lb span{font-size:0;height:4px;padding:0}}.hrt{position:absolute;top:3px;right:4px;font-size:11px}
 .day.hol .n{color:#e11d48}
 .mk{display:flex;flex-wrap:wrap;gap:3px}
 .mk i{font-style:normal;font-size:10px;font-weight:600;color:#fff;border-radius:6px;padding:1px 5px;background:var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
@@ -120,7 +120,11 @@ const dfr=(s,o={weekday:'short',day:'numeric',month:'short'})=>new Date(s+'T12:0
 const onDay=(e,d)=>e.start_date<=d&&d<=(e.end_date||e.start_date);
 const vis=()=>EV.filter(e=>filter==='all'||e.who===filter||e.comes===filter);
 const col=k=>PEOPLE[k]?.c||'#64748b';
-function loc(p,k){const m=EV.filter(e=>e.who===p&&MOVE.includes(e.type)&&e.to_place&&onDay(e,k)).sort((a,b)=>b.start_date.localeCompare(a.start_date))[0];return m?m.to_place.trim():PEOPLE[p].city}
+function loc(p,k){
+  const m=EV.filter(e=>e.who===p&&MOVE.includes(e.type)&&e.to_place&&e.start_date<=k).sort((a,b)=>b.start_date.localeCompare(a.start_date)||(b.updated_at||'').localeCompare(a.updated_at||''))[0];
+  if(!m)return PEOPLE[p].city;
+  if(m.end_date&&k>m.end_date)return PEOPLE[p].city;
+  return m.to_place.trim()}
 const together=k=>{const l=Object.keys(PEOPLE).map(p=>loc(p,k).toLowerCase());return l.every(x=>x===l[0])};
 function mv(n){month+=n;if(month<0){month=11;cy--}if(month>11){month=0;cy++}render()}
 function goToday(){const n=new Date();cy=n.getFullYear();month=n.getMonth();selDay=iso(n);render()}
@@ -171,13 +175,13 @@ function vCal(){
   for(let i=0;i<42;i++){
     const d=new Date(cy,month,1-off+i),k=iso(d),out=d.getMonth()!==month,hl=hol(k),away=Object.keys(PEOPLE).filter(p=>loc(p,k).toLowerCase()!==PEOPLE[p].city.toLowerCase()),tg=together(k);
     const l=evs.filter(e=>onDay(e,k));
-    g+=`<div class="day ${out?'out':''} ${[0,6].includes(d.getDay())?'we':''} ${hl?'hol':''} ${k===today?'today':''} ${k===selDay?'sel':''}" onclick="selDay='${k}';render()"><span class="n">${d.getDate()}</span><div class="mk">${l.slice(0,3).map(e=>`<i class="${e.status==='idee'?'idee':''}" style="--c:${col(e.who)}">${TYPES[e.type][0]} ${esc(e.title)}</i>`).join('')}${l.length>3?`<i style="--c:#94a3b8">+${l.length-3}</i>`:''}</div>${tg?'<span class="hrt">💜</span>':''}<div class="lb">${away.map(p=>`<span style="background:${col(p)}"></span>`).join('')}</div></div>`}
+    g+=`<div class="day ${out?'out':''} ${[0,6].includes(d.getDay())?'we':''} ${hl?'hol':''} ${k===today?'today':''} ${k===selDay?'sel':''}" onclick="selDay='${k}';render()"><span class="n">${d.getDate()}</span><div class="mk">${l.slice(0,3).map(e=>`<i class="${e.status==='idee'?'idee':''}" style="--c:${col(e.who)}">${TYPES[e.type][0]} ${esc(e.title)}</i>`).join('')}${l.length>3?`<i style="--c:#94a3b8">+${l.length-3}</i>`:''}</div>${tg?'<span class="hrt">💜</span>':''}<div class="lb">${away.map(p=>`<span style="background:${col(p)}" title="${esc(PEOPLE[p].n)}">📍 ${esc(loc(p,k))}</span>`).join('')}</div></div>`}
   const sd=selDay&&evs.filter(e=>onDay(e,selDay));const where=selDay?`<div class="card" style="margin-bottom:8px">📍 ${Object.keys(PEOPLE).map(p=>`${PEOPLE[p].n} à <b>${esc(loc(p,selDay))}</b>`).join(' · ')}${together(selDay)?' · 💜 Ensemble !':''}</div>`:'';
   return `<h1>Calendrier</h1><p class="sub">Qui est où, jour par jour</p>
   <div class="pills" style="margin-top:12px"><button class="pill" onclick="goToday()">Aujourd'hui</button><button class="pill ${filter==='all'?'on':''}" onclick="filter='all';render()">Tous</button>${Object.entries(PEOPLE).map(([k,p])=>`<button class="pill ${filter===k?'on':''}" style="--c:${p.c}" onclick="filter='${k}';render()"><span class="dot"></span>${p.n}</button>`).join('')}</div>
   <div class="nav"><button class="ib" onclick="mv(-1)">‹</button><b>${first.toLocaleDateString('fr-FR',{month:'long',year:'numeric'})}</b><button class="ib" onclick="mv(1)">›</button></div>
   <div class="cal">${g}</div>
-  ${selDay?`<h2>${dfr(selDay,{weekday:'long',day:'numeric',month:'long'})}${hol(selDay)?' · '+hol(selDay):''}</h2>${where}${sd.map(evRow).join('')||'<div class="card mu">Rien ce jour-là.</div>'}<button class="btn w" style="margin-top:8px" onclick="openEv(null,'${selDay}')">+ Ajouter ce jour-là</button>`:'<p class="mu" style="text-align:center">Touche un jour pour voir le détail.</p>'}<p class="mu" style="text-align:center;margin-top:10px">💜 = vous êtes au même endroit · barre colorée en bas = la personne est en déplacement</p>${''}`}
+  ${selDay?`<h2>${dfr(selDay,{weekday:'long',day:'numeric',month:'long'})}${hol(selDay)?' · '+hol(selDay):''}</h2>${where}${sd.map(evRow).join('')||'<div class="card mu">Rien ce jour-là.</div>'}<button class="btn w" style="margin-top:8px" onclick="openEv(null,'${selDay}')">+ Ajouter ce jour-là</button>`:'<p class="mu" style="text-align:center">Touche un jour pour voir le détail.</p>'}<p class="mu" style="text-align:center;margin-top:10px">💜 = vous êtes au même endroit · bande colorée = la personne est ailleurs que chez elle (jusqu'au prochain déplacement)</p>${''}`}
 function vPrix(){return `<h1>Prix</h1><p class="sub">Ouvre les comparateurs avec ta recherche déjà remplie.</p>
   <div class="card" style="margin-top:14px"><div class="row"><div><label>Départ</label><input id="pf" value="GVA"></div><div><label>Arrivée</label><input id="pt" value="CDG"></div></div>
   <div class="row"><div><label>Aller</label><input id="pd" type="date" value="${iso(new Date(Date.now()+14*864e5))}"></div><div><label>Retour (option)</label><input id="pr" type="date"></div></div>
