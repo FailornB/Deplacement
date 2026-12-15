@@ -56,7 +56,7 @@ h2{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;
 .day.out{opacity:.3}.day.we{background:color-mix(in srgb,var(--solid) 94%,var(--ac))}
 .day.today .n{background:var(--ac);color:#fff;border-radius:8px;padding:0 6px}
 .day.sel{outline:2px solid var(--ac);outline-offset:-1px}
-.day .n{font-size:12px;font-weight:600;align-self:flex-start}
+.day{position:relative}.day .n{font-size:12px;font-weight:600;align-self:flex-start}.lb{display:flex;gap:2px;margin-top:auto}.lb span{flex:1;height:4px;border-radius:3px}.hrt{position:absolute;top:3px;right:4px;font-size:11px}
 .day.hol .n{color:#e11d48}
 .mk{display:flex;flex-wrap:wrap;gap:3px}
 .mk i{font-style:normal;font-size:10px;font-weight:600;color:#fff;border-radius:6px;padding:1px 5px;background:var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
@@ -99,17 +99,19 @@ dialog::backdrop{background:#0f0e1f88;backdrop-filter:blur(4px)}
 <dialog id="dlg"></dialog>
 <script>
 /* ============ CONFIG ============ */
-const YEAR=2027;
 const PEOPLE={
   florian:{n:'Florian',city:'Genève',c:'#6366f1'},
   kaoutar:{n:'Kaoutar',city:'Soissons',c:'#ec4899'}};
 const TYPES={tt:['🏠','Télétravail'],reunion:['⚠️','Réunion importante'],train:['🚆','Train'],avion:['✈️','Avion'],voiture:['🚗','Voiture'],visite:['💜','Séjour ensemble'],autre:['📌','Autre']};
 const STAT={idee:'Idée',decide:'Décidé',reserve:'Réservé'};
-const HOL={'01-01':'Jour de l\'An','03-29':'Lundi de Pâques','05-01':'Fête du travail','05-06':'Ascension','05-08':'Victoire 1945','05-17':'Lundi de Pentecôte','07-14':'Fête nationale','08-15':'Assomption','11-01':'Toussaint','11-11':'Armistice','12-25':'Noël'};
+const HOLF={'01-01':'Jour de l\'An','05-01':'Fête du travail','05-08':'Victoire 1945','07-14':'Fête nationale','08-15':'Assomption','11-01':'Toussaint','11-11':'Armistice','12-25':'Noël'};
+const HOLM={'2026-04-06':'Lundi de Pâques','2026-05-14':'Ascension','2026-05-25':'Lundi de Pentecôte','2027-03-29':'Lundi de Pâques','2027-05-06':'Ascension','2027-05-17':'Lundi de Pentecôte','2028-04-17':'Lundi de Pâques','2028-05-25':'Ascension','2028-06-05':'Lundi de Pentecôte'};
+const hol=k=>HOLM[k]||HOLF[k.slice(5)]||'';
+const MOVE=['train','avion','voiture','visite'];
 /* ============ ÉTAT ============ */
 const ok=window.CFG&&!CFG.SUPABASE_URL.includes('VOTRE');
 const sb=ok?supabase.createClient(CFG.SUPABASE_URL,CFG.SUPABASE_ANON_KEY):null;
-let user=null,EV=[],online=true,tab='home',month=new Date().getFullYear()===YEAR?new Date().getMonth():0,filter='all',selDay=null,sub=false;
+let user=null,EV=[],online=true,tab='home',cy=new Date().getFullYear(),month=new Date().getMonth(),filter='all',selDay=null,sub=false;
 try{EV=JSON.parse(localStorage.getItem('ev_cache'))||[]}catch(e){}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -118,6 +120,10 @@ const dfr=(s,o={weekday:'short',day:'numeric',month:'short'})=>new Date(s+'T12:0
 const onDay=(e,d)=>e.start_date<=d&&d<=(e.end_date||e.start_date);
 const vis=()=>EV.filter(e=>filter==='all'||e.who===filter||e.comes===filter);
 const col=k=>PEOPLE[k]?.c||'#64748b';
+function loc(p,k){const m=EV.filter(e=>e.who===p&&MOVE.includes(e.type)&&e.to_place&&onDay(e,k)).sort((a,b)=>b.start_date.localeCompare(a.start_date))[0];return m?m.to_place.trim():PEOPLE[p].city}
+const together=k=>{const l=Object.keys(PEOPLE).map(p=>loc(p,k).toLowerCase());return l.every(x=>x===l[0])};
+function mv(n){month+=n;if(month<0){month=11;cy--}if(month>11){month=0;cy++}render()}
+function goToday(){const n=new Date();cy=n.getFullYear();month=n.getMonth();selDay=iso(n);render()}
 function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),2800)}
 /* ============ DONNÉES ============ */
 async function load(){
@@ -152,29 +158,29 @@ function vHome(){
   const days=nextT?Math.max(0,Math.round((new Date(nextT.start_date+'T12:00')-new Date(today+'T12:00'))/864e5)):null;
   const todo=up.filter(e=>e.type==='reunion'&&(!e.comes||e.comes==='none'));
   const h=new Date().getHours();
-  return `<div class="between"><div><h1>${h<18?'Bonjour':'Bonsoir'} <span class="grad">👋</span></h1><p class="sub">Planning ${YEAR} · ${dfr(today,{weekday:'long',day:'numeric',month:'long'})}</p></div></div>
+  return `<div class="between"><div><h1>${h<18?'Bonjour':'Bonsoir'} <span class="grad">👋</span></h1><p class="sub">Planning ${new Date().getFullYear()} · ${dfr(today,{weekday:'long',day:'numeric',month:'long'})}</p></div></div>
   <div class="row" style="margin-top:18px">${Object.entries(PEOPLE).map(([k,p])=>{
     const ev=EV.filter(e=>e.who===k&&onDay(e,today));
-    return `<div class="card who" style="--c:${p.c}"><div class="av" style="background:${p.c}">${p.n[0]}</div><b>${p.n}</b><div class="city">📍 ${p.city}</div>${ev.map(e=>`<span class="tag">${TYPES[e.type][0]} ${esc(e.title)}</span>`).join('')||'<div class="mu" style="margin-top:6px">Rien de prévu aujourd\'hui</div>'}</div>`}).join('')}</div>
+    return `<div class="card who" style="--c:${p.c}"><div class="av" style="background:${p.c}">${p.n[0]}</div><b>${p.n}</b><div class="city">📍 ${esc(loc(k,today))}</div>${ev.map(e=>`<span class="tag">${TYPES[e.type][0]} ${esc(e.title)}</span>`).join('')||'<div class="mu" style="margin-top:6px">Rien de prévu aujourd\'hui</div>'}</div>`}).join('')}</div>
   <div class="hero">${nextT?`<div class="mu">Prochain moment à préparer</div><div class="big">${days===0?'Aujourd\'hui':'J-'+days}</div><div style="font-weight:600;margin-top:6px">${TYPES[nextT.type][0]} ${esc(nextT.title)}</div><div class="mu">${dfr(nextT.start_date)}${nextT.from_place?' · '+esc(nextT.from_place)+' → '+esc(nextT.to_place):''}</div>`:`<div class="big" style="font-size:26px">Aucun voyage prévu</div><div class="mu" style="margin-top:6px">Appuie sur + pour planifier le prochain séjour.</div>`}</div>
   ${todo.length?`<h2>⚠️ Réunions sans « qui vient »</h2>${todo.map(evRow).join('')}`:''}
   <h2>Prochainement</h2>${up.slice(0,6).map(evRow).join('')||'<div class="card mu">Aucun événement pour le moment.</div>'}`}
 function vCal(){
-  const first=new Date(YEAR,month,1),off=(first.getDay()+6)%7,evs=vis(),today=iso(new Date());
+  const first=new Date(cy,month,1),off=(first.getDay()+6)%7,evs=vis(),today=iso(new Date());
   let g=['L','M','M','J','V','S','D'].map(x=>`<div class="dh">${x}</div>`).join('');
   for(let i=0;i<42;i++){
-    const d=new Date(YEAR,month,1-off+i),k=iso(d),out=d.getMonth()!==month,hol=d.getFullYear()===YEAR&&HOL[k.slice(5)];
+    const d=new Date(cy,month,1-off+i),k=iso(d),out=d.getMonth()!==month,hl=hol(k),away=Object.keys(PEOPLE).filter(p=>loc(p,k).toLowerCase()!==PEOPLE[p].city.toLowerCase()),tg=together(k);
     const l=evs.filter(e=>onDay(e,k));
-    g+=`<div class="day ${out?'out':''} ${[0,6].includes(d.getDay())?'we':''} ${hol?'hol':''} ${k===today?'today':''} ${k===selDay?'sel':''}" onclick="selDay='${k}';render()"><span class="n">${d.getDate()}</span><div class="mk">${l.slice(0,3).map(e=>`<i class="${e.status==='idee'?'idee':''}" style="--c:${col(e.who)}">${TYPES[e.type][0]} ${esc(e.title)}</i>`).join('')}${l.length>3?`<i style="--c:#94a3b8">+${l.length-3}</i>`:''}</div></div>`}
-  const sd=selDay&&evs.filter(e=>onDay(e,selDay));
-  return `<h1>Calendrier</h1><p class="sub">${YEAR}</p>
-  <div class="pills" style="margin-top:12px"><button class="pill ${filter==='all'?'on':''}" onclick="filter='all';render()">Tous</button>${Object.entries(PEOPLE).map(([k,p])=>`<button class="pill ${filter===k?'on':''}" style="--c:${p.c}" onclick="filter='${k}';render()"><span class="dot"></span>${p.n}</button>`).join('')}</div>
-  <div class="nav"><button class="ib" onclick="month=Math.max(0,month-1);render()">‹</button><b>${first.toLocaleDateString('fr-FR',{month:'long',year:'numeric'})}</b><button class="ib" onclick="month=Math.min(11,month+1);render()">›</button></div>
+    g+=`<div class="day ${out?'out':''} ${[0,6].includes(d.getDay())?'we':''} ${hl?'hol':''} ${k===today?'today':''} ${k===selDay?'sel':''}" onclick="selDay='${k}';render()"><span class="n">${d.getDate()}</span><div class="mk">${l.slice(0,3).map(e=>`<i class="${e.status==='idee'?'idee':''}" style="--c:${col(e.who)}">${TYPES[e.type][0]} ${esc(e.title)}</i>`).join('')}${l.length>3?`<i style="--c:#94a3b8">+${l.length-3}</i>`:''}</div>${tg?'<span class="hrt">💜</span>':''}<div class="lb">${away.map(p=>`<span style="background:${col(p)}"></span>`).join('')}</div></div>`}
+  const sd=selDay&&evs.filter(e=>onDay(e,selDay));const where=selDay?`<div class="card" style="margin-bottom:8px">📍 ${Object.keys(PEOPLE).map(p=>`${PEOPLE[p].n} à <b>${esc(loc(p,selDay))}</b>`).join(' · ')}${together(selDay)?' · 💜 Ensemble !':''}</div>`:'';
+  return `<h1>Calendrier</h1><p class="sub">Qui est où, jour par jour</p>
+  <div class="pills" style="margin-top:12px"><button class="pill" onclick="goToday()">Aujourd'hui</button><button class="pill ${filter==='all'?'on':''}" onclick="filter='all';render()">Tous</button>${Object.entries(PEOPLE).map(([k,p])=>`<button class="pill ${filter===k?'on':''}" style="--c:${p.c}" onclick="filter='${k}';render()"><span class="dot"></span>${p.n}</button>`).join('')}</div>
+  <div class="nav"><button class="ib" onclick="mv(-1)">‹</button><b>${first.toLocaleDateString('fr-FR',{month:'long',year:'numeric'})}</b><button class="ib" onclick="mv(1)">›</button></div>
   <div class="cal">${g}</div>
-  ${selDay?`<h2>${dfr(selDay,{weekday:'long',day:'numeric',month:'long'})}${HOL[selDay.slice(5)]?' · '+HOL[selDay.slice(5)]:''}</h2>${sd.map(evRow).join('')||'<div class="card mu">Rien ce jour-là.</div>'}<button class="btn w" style="margin-top:8px" onclick="openEv(null,'${selDay}')">+ Ajouter ce jour-là</button>`:'<p class="mu" style="text-align:center">Touche un jour pour voir le détail.</p>'}`}
+  ${selDay?`<h2>${dfr(selDay,{weekday:'long',day:'numeric',month:'long'})}${hol(selDay)?' · '+hol(selDay):''}</h2>${where}${sd.map(evRow).join('')||'<div class="card mu">Rien ce jour-là.</div>'}<button class="btn w" style="margin-top:8px" onclick="openEv(null,'${selDay}')">+ Ajouter ce jour-là</button>`:'<p class="mu" style="text-align:center">Touche un jour pour voir le détail.</p>'}<p class="mu" style="text-align:center;margin-top:10px">💜 = vous êtes au même endroit · barre colorée en bas = la personne est en déplacement</p>${''}`}
 function vPrix(){return `<h1>Prix</h1><p class="sub">Ouvre les comparateurs avec ta recherche déjà remplie.</p>
   <div class="card" style="margin-top:14px"><div class="row"><div><label>Départ</label><input id="pf" value="GVA"></div><div><label>Arrivée</label><input id="pt" value="CDG"></div></div>
-  <div class="row"><div><label>Aller</label><input id="pd" type="date" value="${YEAR}-01-15"></div><div><label>Retour (option)</label><input id="pr" type="date"></div></div>
+  <div class="row"><div><label>Aller</label><input id="pd" type="date" value="${iso(new Date(Date.now()+14*864e5))}"></div><div><label>Retour (option)</label><input id="pr" type="date"></div></div>
   <div class="pills" style="margin-top:12px"><button class="pill" onclick="pf.value='GVA';pt.value='CDG'">GVA → CDG</button><button class="pill" onclick="pf.value='CDG';pt.value='GVA'">CDG → GVA</button></div>
   <button class="btn p w" onclick="links()">Voir les prix</button></div><div id="lk"></div>
   <p class="mu" style="margin-top:14px">Les prix en direct SNCF / compagnies n'ont pas d'API publique gratuite : ils s'affichent sur leurs sites.</p>`}
@@ -189,7 +195,7 @@ function vMe(){return `<h1>Réglages</h1><p class="sub">${esc(user.email)}</p>
 function exp(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(EV,null,1)],{type:'application/json'}));a.download=`trajets-${iso(new Date())}.json`;a.click()}
 /* ============ FORMULAIRE ============ */
 function openEv(id,date){
-  const e=EV.find(x=>x.id===id)||{title:'',who:filter!=='all'?filter:'florian',type:'visite',start_date:date||selDay||`${YEAR}-01-01`,end_date:'',from_place:'',to_place:'',status:'idee',comes:'none',notes:''};
+  const e=EV.find(x=>x.id===id)||{title:'',who:filter!=='all'?filter:'florian',type:'visite',start_date:date||selDay||iso(new Date()),end_date:'',from_place:'',to_place:'',status:'idee',comes:'none',notes:''};
   const seg=(name,obj,v,color)=>`<div class="seg">${Object.entries(obj).map(([k,l])=>`<label style="${color?`--c:${col(k)}`:''}"><input type="radio" name="${name}" value="${k}" ${k===v?'checked':''}><span>${l}</span></label>`).join('')}</div>`;
   const pn=Object.fromEntries(Object.entries(PEOPLE).map(([k,p])=>[k,p.n]));
   $('dlg').innerHTML=`<form class="sheet" id="f"><div class="between"><h1 style="font-size:22px">${id?'Modifier':'Nouvel événement'}</h1><button type="button" class="ib" onclick="$('dlg').close()">✕</button></div>
@@ -198,13 +204,14 @@ function openEv(id,date){
   <label>Type</label><select name="type">${Object.entries(TYPES).map(([k,t])=>`<option value="${k}" ${k===e.type?'selected':''}>${t[0]} ${t[1]}</option>`).join('')}</select>
   <div class="row"><div><label>Début</label><input name="start_date" type="date" required value="${e.start_date}"></div><div><label>Fin (option)</label><input name="end_date" type="date" value="${e.end_date||''}"></div></div>
   <div class="row"><div><label>De</label><input name="from_place" value="${esc(e.from_place)}" placeholder="Genève"></div><div><label>Vers</label><input name="to_place" value="${esc(e.to_place)}" placeholder="Soissons"></div></div>
-  <label>Statut</label>${seg('status',STAT,e.status)}
+  <p class="mu" style="margin:8px 0 0">💡 « Vers » = où la personne se trouve pendant toutes les dates, du début à la fin incluse. Laissé vide, c'est la ville de l'autre personne.</p><label>Statut</label>${seg('status',STAT,e.status)}
   <label>Qui vient ?</label>${seg('comes',{none:'À définir',...pn},e.comes||'none',false)}
   <label>Notes</label><textarea name="notes" rows="2">${esc(e.notes)}</textarea>
   <div class="row" style="margin-top:18px"><button class="btn p">Enregistrer</button>${id?'<button type="button" class="btn d" id="del">Supprimer</button>':''}</div></form>`;
   $('dlg').showModal();
   $('f').onsubmit=async ev=>{ev.preventDefault();const d=Object.fromEntries(new FormData(ev.target));
     const row={title:d.title.trim(),who:d.who,type:d.type,start_date:d.start_date,end_date:d.end_date&&d.end_date>=d.start_date?d.end_date:null,from_place:d.from_place,to_place:d.to_place,status:d.status,comes:d.comes,notes:d.notes,updated_at:new Date().toISOString()};
+    if(MOVE.includes(row.type)&&!row.to_place){const o=Object.keys(PEOPLE).find(k=>k!==row.who);row.to_place=PEOPLE[o].city;if(!row.from_place)row.from_place=PEOPLE[row.who].city}
     const {error}=id?await sb.from('events').update(row).eq('id',id):await sb.from('events').insert(row);
     if(error)return toast('Erreur : '+error.message);$('dlg').close();load()};
   if(id)$('del').onclick=async()=>{if(!confirm('Supprimer cet événement ?'))return;const {error}=await sb.from('events').delete().eq('id',id);if(error)return toast(error.message);$('dlg').close();load()}}
