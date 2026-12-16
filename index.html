@@ -1,226 +1,27 @@
 <!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8">
+<html lang="fr">
+<head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Trajets 2027</title>
-<meta name="theme-color" content="#6366f1">
+<title>Trajets</title>
+<meta name="description" content="Planning partagé : qui est où, et à quelle heure.">
+<meta name="theme-color" content="#f6f6f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="config.js"></script>
-<style>
-:root{--bg:#f5f3ff;--card:#ffffffcc;--solid:#fff;--tx:#1e1b4b;--mu:#7c7a99;--bd:#e7e5f5;--ac:#6366f1;--ac2:#ec4899;--sh:0 8px 30px rgba(99,102,241,.12)}
-@media(prefers-color-scheme:dark){:root{--bg:#0f0e1f;--card:#1b1a33cc;--solid:#1b1a33;--tx:#f1f0ff;--mu:#9d9bc2;--bd:#2c2a4d;--sh:0 8px 30px rgba(0,0,0,.4)}}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html{scroll-behavior:smooth}
-body{margin:0;font:15px/1.45 Inter,system-ui,sans-serif;color:var(--tx);background:var(--bg);min-height:100vh;
-  background-image:radial-gradient(60% 40% at 10% -5%,#6366f133,transparent),radial-gradient(50% 35% at 100% 0%,#ec489926,transparent);background-attachment:fixed}
-.wrap{max-width:860px;margin:auto;padding:calc(env(safe-area-inset-top) + 20px) 16px 150px}
-h1{font-size:28px;font-weight:800;letter-spacing:-.03em;margin:0}
-h2{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--mu);margin:26px 0 10px}
-.sub{color:var(--mu);margin:2px 0 0}
-.grad{background:linear-gradient(90deg,var(--ac),var(--ac2));-webkit-background-clip:text;background-clip:text;color:transparent}
-.card{background:var(--card);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--bd);border-radius:20px;box-shadow:var(--sh);padding:16px}
-.row{display:flex;gap:10px}.row>*{flex:1;min-width:0}
-.between{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.mu{color:var(--mu);font-size:13px}
-/* Who cards */
-.who{position:relative;overflow:hidden}
-.who .av{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:18px;margin-bottom:10px}
-.who b{font-size:17px}.who .city{font-size:13px;color:var(--mu)}
-.tag{display:inline-block;font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;background:color-mix(in srgb,var(--c,#6366f1) 16%,transparent);color:var(--c,#6366f1);margin:6px 4px 0 0}
-/* Hero countdown */
-.hero{background:linear-gradient(135deg,#6366f1,#ec4899);color:#fff;border:none;border-radius:24px;padding:22px;margin-top:18px;box-shadow:0 14px 40px rgba(99,102,241,.35)}
-.hero .big{font-size:46px;font-weight:800;letter-spacing:-.04em;line-height:1}
-.hero .mu{color:#ffffffcc}
-/* List items */
-.ev{display:flex;gap:12px;align-items:center;padding:12px;border-radius:16px;background:var(--solid);border:1px solid var(--bd);margin-bottom:8px;cursor:pointer;transition:transform .15s}
-.ev:active{transform:scale(.985)}
-.ev.warn{border-color:#f59e0b;background:color-mix(in srgb,var(--solid) 90%,#f59e0b)}
-.ic{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;font-size:20px;flex:none;background:color-mix(in srgb,var(--c) 15%,transparent)}
-.ev .t{font-weight:600}.ev .grow{flex:1;min-width:0}.ev .grow>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.badge{font-size:11px;font-weight:600;padding:4px 9px;border-radius:999px;background:var(--bd);color:var(--mu);flex:none}
-/* Pills & filters */
-.pills{display:flex;gap:8px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:none}
-.pill{border:1px solid var(--bd);background:var(--solid);color:var(--tx);padding:8px 14px;border-radius:999px;font:600 13px Inter;cursor:pointer;white-space:nowrap;display:flex;align-items:center;gap:7px}
-.pill.on{background:var(--tx);color:var(--bg);border-color:var(--tx)}
-.dot{width:9px;height:9px;border-radius:50%;background:var(--c)}
-/* Calendar */
-.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
-.dh{text-align:center;font-size:11px;font-weight:600;color:var(--mu);padding:6px 0}
-.day{aspect-ratio:1/1.05;border-radius:14px;background:var(--solid);border:1px solid var(--bd);padding:5px;cursor:pointer;overflow:hidden;display:flex;flex-direction:column;gap:3px}
-.day.out{opacity:.3}.day.we{background:color-mix(in srgb,var(--solid) 94%,var(--ac))}
-.day.today .n{background:var(--ac);color:#fff;border-radius:8px;padding:0 6px}
-.day.sel{outline:2px solid var(--ac);outline-offset:-1px}
-.day{position:relative}.day .n{font-size:12px;font-weight:600;align-self:flex-start}.lb{display:flex;gap:2px;margin-top:auto}.lb span{flex:1;min-width:0;min-height:4px;border-radius:6px;color:#fff;font:700 10px/15px Inter;padding:0 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}@media(max-width:640px){.lb span{font-size:0;height:4px;padding:0}}.hrt{position:absolute;top:3px;right:4px;font-size:11px}
-.day.hol .n{color:#e11d48}
-.mk{display:flex;flex-wrap:wrap;gap:3px}
-.mk i{font-style:normal;font-size:10px;font-weight:600;color:#fff;border-radius:6px;padding:1px 5px;background:var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.mk i.idee{background:transparent;color:var(--c);border:1px dashed var(--c)}
-@media(max-width:640px){.mk i{width:7px;height:7px;padding:0;font-size:0;border-radius:50%}.day{padding:4px 3px;aspect-ratio:1/1.15}.day .n{font-size:11px}}
-.nav{display:flex;align-items:center;justify-content:space-between;margin:6px 0 10px}
-.nav b{font-size:18px;text-transform:capitalize}
-.ib{width:38px;height:38px;border-radius:12px;border:1px solid var(--bd);background:var(--solid);color:var(--tx);font-size:18px;cursor:pointer}
-/* Buttons / forms */
-.btn{border:none;border-radius:14px;padding:12px 18px;font:600 14px Inter;cursor:pointer;background:var(--solid);color:var(--tx);border:1px solid var(--bd)}
-.btn.p{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#fff;border:none;box-shadow:0 8px 20px rgba(99,102,241,.35)}
-.btn.d{color:#e11d48}.btn.w{width:100%}
-label{display:block;font-size:12px;font-weight:600;color:var(--mu);margin:12px 0 5px}
-input,select,textarea{width:100%;padding:12px;border:1px solid var(--bd);border-radius:12px;background:var(--solid);color:var(--tx);font:500 15px Inter;outline:none}
-input:focus,select:focus,textarea:focus{border-color:var(--ac);box-shadow:0 0 0 3px #6366f133}
-a.lk{display:flex;justify-content:space-between;padding:14px 16px;margin-top:8px;background:var(--solid);border:1px solid var(--bd);border-radius:14px;color:var(--tx);text-decoration:none;font-weight:600}
-/* Tab bar + FAB */
-.tabs{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));display:flex;gap:4px;padding:6px;background:var(--card);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--bd);border-radius:24px;box-shadow:var(--sh);z-index:10}
-.tabs button{border:none;background:none;color:var(--mu);padding:9px 16px;border-radius:18px;font:600 11px Inter;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer}
-.tabs button.on{background:linear-gradient(135deg,#6366f122,#ec489922);color:var(--ac)}
-.tabs svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.fab{position:fixed;right:18px;bottom:calc(92px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:20px;border:none;font-size:30px;color:#fff;background:linear-gradient(135deg,var(--ac),var(--ac2));box-shadow:0 12px 28px rgba(99,102,241,.45);cursor:pointer;z-index:9}
-/* Sheet */
-dialog{border:none;padding:0;background:transparent;width:100%;max-width:520px;margin:auto auto 0;max-height:92vh}
-@media(min-width:700px){dialog{margin:auto}}
-dialog::backdrop{background:#0f0e1f88;backdrop-filter:blur(4px)}
-.sheet{background:var(--solid);color:var(--tx);border-radius:28px 28px 0 0;padding:20px 20px calc(20px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
-@media(min-width:700px){.sheet{border-radius:28px}}
-.seg{display:flex;gap:6px;flex-wrap:wrap}
-.seg label{margin:0;flex:1}
-.seg input{display:none}
-.seg span{display:block;text-align:center;padding:10px 8px;border-radius:12px;border:1px solid var(--bd);font:600 13px Inter;color:var(--tx);cursor:pointer}
-.seg input:checked+span{background:var(--c,var(--ac));color:#fff;border-color:transparent}
-.toast{position:fixed;top:calc(14px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:10px 18px;border-radius:14px;font-weight:600;z-index:99}
-.login{max-width:380px;margin:12vh auto 0}
-.sync{display:inline-block;width:8px;height:8px;border-radius:50%;background:#22c55e;margin-right:6px}
-.sync.off{background:#f59e0b}
-</style></head><body>
-<div class="wrap" id="app"></div>
-<dialog id="dlg"></dialog>
-<script>
-/* ============ CONFIG ============ */
-const PEOPLE={
-  florian:{n:'Florian',city:'Genève',c:'#6366f1'},
-  kaoutar:{n:'Kaoutar',city:'Soissons',c:'#ec4899'}};
-const TYPES={tt:['🏠','Télétravail'],reunion:['⚠️','Réunion importante'],train:['🚆','Train'],avion:['✈️','Avion'],voiture:['🚗','Voiture'],visite:['💜','Séjour ensemble'],autre:['📌','Autre']};
-const STAT={idee:'Idée',decide:'Décidé',reserve:'Réservé'};
-const HOLF={'01-01':'Jour de l\'An','05-01':'Fête du travail','05-08':'Victoire 1945','07-14':'Fête nationale','08-15':'Assomption','11-01':'Toussaint','11-11':'Armistice','12-25':'Noël'};
-const HOLM={'2026-04-06':'Lundi de Pâques','2026-05-14':'Ascension','2026-05-25':'Lundi de Pentecôte','2027-03-29':'Lundi de Pâques','2027-05-06':'Ascension','2027-05-17':'Lundi de Pentecôte','2028-04-17':'Lundi de Pâques','2028-05-25':'Ascension','2028-06-05':'Lundi de Pentecôte'};
-const hol=k=>HOLM[k]||HOLF[k.slice(5)]||'';
-const MOVE=['train','avion','voiture','visite'];
-/* ============ ÉTAT ============ */
-const ok=window.CFG&&!CFG.SUPABASE_URL.includes('VOTRE');
-const sb=ok?supabase.createClient(CFG.SUPABASE_URL,CFG.SUPABASE_ANON_KEY):null;
-let user=null,EV=[],online=true,tab='home',cy=new Date().getFullYear(),month=new Date().getMonth(),filter='all',selDay=null,sub=false;
-try{EV=JSON.parse(localStorage.getItem('ev_cache'))||[]}catch(e){}
-const $=id=>document.getElementById(id);
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-const dfr=(s,o={weekday:'short',day:'numeric',month:'short'})=>new Date(s+'T12:00').toLocaleDateString('fr-FR',o);
-const onDay=(e,d)=>e.start_date<=d&&d<=(e.end_date||e.start_date);
-const vis=()=>EV.filter(e=>filter==='all'||e.who===filter||e.comes===filter);
-const col=k=>PEOPLE[k]?.c||'#64748b';
-function loc(p,k){
-  const m=EV.filter(e=>e.who===p&&MOVE.includes(e.type)&&e.to_place&&e.start_date<=k).sort((a,b)=>b.start_date.localeCompare(a.start_date)||(b.updated_at||'').localeCompare(a.updated_at||''))[0];
-  if(!m)return PEOPLE[p].city;
-  if(m.end_date&&k>m.end_date)return PEOPLE[p].city;
-  return m.to_place.trim()}
-const together=k=>{const l=Object.keys(PEOPLE).map(p=>loc(p,k).toLowerCase());return l.every(x=>x===l[0])};
-function mv(n){month+=n;if(month<0){month=11;cy--}if(month>11){month=0;cy++}render()}
-function goToday(){const n=new Date();cy=n.getFullYear();month=n.getMonth();selDay=iso(n);render()}
-function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),2800)}
-/* ============ DONNÉES ============ */
-async function load(){
-  const {data,error}=await sb.from('events').select('*').order('start_date');
-  online=!error;if(!error){EV=data;localStorage.setItem('ev_cache',JSON.stringify(EV))}
-  render()}
-function listen(){if(sub)return;sub=true;sb.channel('ev').on('postgres_changes',{event:'*',schema:'public',table:'events'},load).subscribe()}
-async function init(){
-  if(!ok)return render();
-  const {data}=await sb.auth.getSession();user=data.session?.user||null;
-  sb.auth.onAuthStateChange((_,s)=>{const u=s?.user||null;if((u?.id||0)!==(user?.id||0)){user=u;if(u){load();listen()}render()}});
-  if(user){load();listen()}render()}
-async function login(e){e.preventDefault();const f=e.target;
-  const {error}=await sb.auth.signInWithPassword({email:f.email.value.trim(),password:f.password.value});
-  if(error)toast('Connexion refusée : '+error.message)}
-async function logout(){await sb.auth.signOut()}
-/* ============ VUES ============ */
-const IC={home:'<path d="M3 11l9-8 9 8v9a2 2 0 0 1-2 2h-4v-6H9v6H5a2 2 0 0 1-2-2z"/>',cal:'<rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/>',prix:'<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>',me:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'};
-function render(){
-  const a=$('app');
-  if(!ok){a.innerHTML=`<div class="card login"><h1>Config manquante</h1><p class="sub">Ouvre <b>config.js</b> et colle l'URL et la clé anon de ton projet Supabase.</p></div>`;return}
-  if(!user){a.innerHTML=`<form class="card login" onsubmit="login(event)"><h1><span class="grad">Trajets 2027</span></h1><p class="sub">Connecte-toi pour voir le planning.</p><label>Email</label><input name="email" type="email" required autocomplete="email"><label>Mot de passe</label><input name="password" type="password" required autocomplete="current-password"><div style="height:16px"></div><button class="btn p w">Se connecter</button></form>`;return}
-  a.innerHTML=({home:vHome,cal:vCal,prix:vPrix,me:vMe})[tab]()+`<button class="fab" onclick="openEv()" aria-label="Ajouter">+</button><div class="tabs">${[['home','Accueil'],['cal','Calendrier'],['prix','Prix'],['me','Réglages']].map(([k,l])=>`<button class="${tab===k?'on':''}" onclick="tab='${k}';render();scrollTo(0,0)"><svg viewBox="0 0 24 24">${IC[k]}</svg>${l}</button>`).join('')}</div>`}
-function evRow(e){
-  const t=TYPES[e.type]||TYPES.autre,warn=e.type==='reunion'&&(!e.comes||e.comes==='none');
-  const come=e.comes&&e.comes!=='none'?` · ${PEOPLE[e.comes]?.n} vient`:'';
-  return `<div class="ev ${warn?'warn':''}" style="--c:${col(e.who)}" onclick="openEv('${e.id}')"><div class="ic">${t[0]}</div><div class="grow"><div class="t">${esc(e.title)}</div><div class="mu">${dfr(e.start_date)}${e.end_date&&e.end_date!==e.start_date?' → '+dfr(e.end_date):''} · ${PEOPLE[e.who]?.n||''}${e.from_place||e.to_place?` · ${esc(e.from_place)} → ${esc(e.to_place)}`:''}${come}</div></div><span class="badge">${warn?'À organiser':STAT[e.status]}</span></div>`}
-function vHome(){
-  const today=iso(new Date()),all=EV.slice().sort((a,b)=>a.start_date.localeCompare(b.start_date));
-  const up=all.filter(e=>(e.end_date||e.start_date)>=today);
-  const nextT=up.find(e=>e.type==='visite')||up.find(e=>['train','avion','voiture'].includes(e.type));
-  const days=nextT?Math.max(0,Math.round((new Date(nextT.start_date+'T12:00')-new Date(today+'T12:00'))/864e5)):null;
-  const todo=up.filter(e=>e.type==='reunion'&&(!e.comes||e.comes==='none'));
-  const h=new Date().getHours();
-  return `<div class="between"><div><h1>${h<18?'Bonjour':'Bonsoir'} <span class="grad">👋</span></h1><p class="sub">Planning ${new Date().getFullYear()} · ${dfr(today,{weekday:'long',day:'numeric',month:'long'})}</p></div></div>
-  <div class="row" style="margin-top:18px">${Object.entries(PEOPLE).map(([k,p])=>{
-    const ev=EV.filter(e=>e.who===k&&onDay(e,today));
-    return `<div class="card who" style="--c:${p.c}"><div class="av" style="background:${p.c}">${p.n[0]}</div><b>${p.n}</b><div class="city">📍 ${esc(loc(k,today))}</div>${ev.map(e=>`<span class="tag">${TYPES[e.type][0]} ${esc(e.title)}</span>`).join('')||'<div class="mu" style="margin-top:6px">Rien de prévu aujourd\'hui</div>'}</div>`}).join('')}</div>
-  <div class="hero">${nextT?`<div class="mu">Prochain moment à préparer</div><div class="big">${days===0?'Aujourd\'hui':'J-'+days}</div><div style="font-weight:600;margin-top:6px">${TYPES[nextT.type][0]} ${esc(nextT.title)}</div><div class="mu">${dfr(nextT.start_date)}${nextT.from_place?' · '+esc(nextT.from_place)+' → '+esc(nextT.to_place):''}</div>`:`<div class="big" style="font-size:26px">Aucun voyage prévu</div><div class="mu" style="margin-top:6px">Appuie sur + pour planifier le prochain séjour.</div>`}</div>
-  ${todo.length?`<h2>⚠️ Réunions sans « qui vient »</h2>${todo.map(evRow).join('')}`:''}
-  <h2>Prochainement</h2>${up.slice(0,6).map(evRow).join('')||'<div class="card mu">Aucun événement pour le moment.</div>'}`}
-function vCal(){
-  const first=new Date(cy,month,1),off=(first.getDay()+6)%7,evs=vis(),today=iso(new Date());
-  let g=['L','M','M','J','V','S','D'].map(x=>`<div class="dh">${x}</div>`).join('');
-  for(let i=0;i<42;i++){
-    const d=new Date(cy,month,1-off+i),k=iso(d),out=d.getMonth()!==month,hl=hol(k),away=Object.keys(PEOPLE).filter(p=>loc(p,k).toLowerCase()!==PEOPLE[p].city.toLowerCase()),tg=together(k);
-    const l=evs.filter(e=>onDay(e,k));
-    g+=`<div class="day ${out?'out':''} ${[0,6].includes(d.getDay())?'we':''} ${hl?'hol':''} ${k===today?'today':''} ${k===selDay?'sel':''}" onclick="selDay='${k}';render()"><span class="n">${d.getDate()}</span><div class="mk">${l.slice(0,3).map(e=>`<i class="${e.status==='idee'?'idee':''}" style="--c:${col(e.who)}">${TYPES[e.type][0]} ${esc(e.title)}</i>`).join('')}${l.length>3?`<i style="--c:#94a3b8">+${l.length-3}</i>`:''}</div>${tg?'<span class="hrt">💜</span>':''}<div class="lb">${away.map(p=>`<span style="background:${col(p)}" title="${esc(PEOPLE[p].n)}">📍 ${esc(loc(p,k))}</span>`).join('')}</div></div>`}
-  const sd=selDay&&evs.filter(e=>onDay(e,selDay));const where=selDay?`<div class="card" style="margin-bottom:8px">📍 ${Object.keys(PEOPLE).map(p=>`${PEOPLE[p].n} à <b>${esc(loc(p,selDay))}</b>`).join(' · ')}${together(selDay)?' · 💜 Ensemble !':''}</div>`:'';
-  return `<h1>Calendrier</h1><p class="sub">Qui est où, jour par jour</p>
-  <div class="pills" style="margin-top:12px"><button class="pill" onclick="goToday()">Aujourd'hui</button><button class="pill ${filter==='all'?'on':''}" onclick="filter='all';render()">Tous</button>${Object.entries(PEOPLE).map(([k,p])=>`<button class="pill ${filter===k?'on':''}" style="--c:${p.c}" onclick="filter='${k}';render()"><span class="dot"></span>${p.n}</button>`).join('')}</div>
-  <div class="nav"><button class="ib" onclick="mv(-1)">‹</button><b>${first.toLocaleDateString('fr-FR',{month:'long',year:'numeric'})}</b><button class="ib" onclick="mv(1)">›</button></div>
-  <div class="cal">${g}</div>
-  ${selDay?`<h2>${dfr(selDay,{weekday:'long',day:'numeric',month:'long'})}${hol(selDay)?' · '+hol(selDay):''}</h2>${where}${sd.map(evRow).join('')||'<div class="card mu">Rien ce jour-là.</div>'}<button class="btn w" style="margin-top:8px" onclick="openEv(null,'${selDay}')">+ Ajouter ce jour-là</button>`:'<p class="mu" style="text-align:center">Touche un jour pour voir le détail.</p>'}<p class="mu" style="text-align:center;margin-top:10px">💜 = vous êtes au même endroit · bande colorée = la personne est ailleurs que chez elle (jusqu'au prochain déplacement)</p>${''}`}
-function vPrix(){return `<h1>Prix</h1><p class="sub">Ouvre les comparateurs avec ta recherche déjà remplie.</p>
-  <div class="card" style="margin-top:14px"><div class="row"><div><label>Départ</label><input id="pf" value="GVA"></div><div><label>Arrivée</label><input id="pt" value="CDG"></div></div>
-  <div class="row"><div><label>Aller</label><input id="pd" type="date" value="${iso(new Date(Date.now()+14*864e5))}"></div><div><label>Retour (option)</label><input id="pr" type="date"></div></div>
-  <div class="pills" style="margin-top:12px"><button class="pill" onclick="pf.value='GVA';pt.value='CDG'">GVA → CDG</button><button class="pill" onclick="pf.value='CDG';pt.value='GVA'">CDG → GVA</button></div>
-  <button class="btn p w" onclick="links()">Voir les prix</button></div><div id="lk"></div>
-  <p class="mu" style="margin-top:14px">Les prix en direct SNCF / compagnies n'ont pas d'API publique gratuite : ils s'affichent sur leurs sites.</p>`}
-function links(){const f=pf.value.trim().toUpperCase(),t=pt.value.trim().toUpperCase(),d=pd.value,r=pr.value;if(!d)return toast('Choisis une date');
-  const y=s=>s.slice(2).replace(/-/g,'');
-  const L=[['✈️ Google Flights',`https://www.google.com/travel/flights?q=${encodeURIComponent(`Flights from ${f} to ${t} on ${d}${r?' returning '+r:''}`)}`],['✈️ Skyscanner',`https://www.skyscanner.fr/transport/vols/${f.toLowerCase()}/${t.toLowerCase()}/${y(d)}/${r?y(r)+'/':''}`],['🚆 SNCF Connect','https://www.sncf-connect.com/'],['🚆 Trainline','https://www.thetrainline.com/fr'],['🚆 Omio','https://www.omio.fr/']];
-  $('lk').innerHTML=L.map(([n,u])=>`<a class="lk" target="_blank" rel="noopener" href="${u}">${n}<span>↗</span></a>`).join('')}
-function vMe(){return `<h1>Réglages</h1><p class="sub">${esc(user.email)}</p>
-  <div class="card" style="margin-top:14px"><div class="between"><div><b>Synchronisation</b><div class="mu"><span class="sync ${online?'':'off'}"></span>${online?'Connecté · temps réel':'Hors ligne · dernière copie locale'}</div></div><button class="btn" onclick="load()">Actualiser</button></div></div>
-  <div class="card" style="margin-top:12px"><b>Installer l'application</b><p class="mu" style="margin:6px 0 0">iPhone : Partager → « Sur l'écran d'accueil ». Android : menu ⋮ → « Installer l'application ».</p></div>
-  <div class="row" style="margin-top:12px"><button class="btn" onclick="exp()">⬇️ Exporter</button><button class="btn d" onclick="logout()">Se déconnecter</button></div>`}
-function exp(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(EV,null,1)],{type:'application/json'}));a.download=`trajets-${iso(new Date())}.json`;a.click()}
-/* ============ FORMULAIRE ============ */
-function openEv(id,date){
-  const e=EV.find(x=>x.id===id)||{title:'',who:filter!=='all'?filter:'florian',type:'visite',start_date:date||selDay||iso(new Date()),end_date:'',from_place:'',to_place:'',status:'idee',comes:'none',notes:''};
-  const seg=(name,obj,v,color)=>`<div class="seg">${Object.entries(obj).map(([k,l])=>`<label style="${color?`--c:${col(k)}`:''}"><input type="radio" name="${name}" value="${k}" ${k===v?'checked':''}><span>${l}</span></label>`).join('')}</div>`;
-  const pn=Object.fromEntries(Object.entries(PEOPLE).map(([k,p])=>[k,p.n]));
-  $('dlg').innerHTML=`<form class="sheet" id="f"><div class="between"><h1 style="font-size:22px">${id?'Modifier':'Nouvel événement'}</h1><button type="button" class="ib" onclick="$('dlg').close()">✕</button></div>
-  <label>Titre</label><input name="title" required value="${esc(e.title)}" placeholder="Ex : Réunion client à Paris">
-  <label>Qui</label>${seg('who',pn,e.who,true)}
-  <label>Type</label><select name="type">${Object.entries(TYPES).map(([k,t])=>`<option value="${k}" ${k===e.type?'selected':''}>${t[0]} ${t[1]}</option>`).join('')}</select>
-  <div class="row"><div><label>Début</label><input name="start_date" type="date" required value="${e.start_date}"></div><div><label>Fin (option)</label><input name="end_date" type="date" value="${e.end_date||''}"></div></div>
-  <div class="row"><div><label>De</label><input name="from_place" value="${esc(e.from_place)}" placeholder="Genève"></div><div><label>Vers</label><input name="to_place" value="${esc(e.to_place)}" placeholder="Soissons"></div></div>
-  <p class="mu" style="margin:8px 0 0">💡 « Vers » = où la personne se trouve pendant toutes les dates, du début à la fin incluse. Laissé vide, c'est la ville de l'autre personne.</p><label>Statut</label>${seg('status',STAT,e.status)}
-  <label>Qui vient ?</label>${seg('comes',{none:'À définir',...pn},e.comes||'none',false)}
-  <label>Notes</label><textarea name="notes" rows="2">${esc(e.notes)}</textarea>
-  <div class="row" style="margin-top:18px"><button class="btn p">Enregistrer</button>${id?'<button type="button" class="btn d" id="del">Supprimer</button>':''}</div></form>`;
-  $('dlg').showModal();
-  $('f').onsubmit=async ev=>{ev.preventDefault();const d=Object.fromEntries(new FormData(ev.target));
-    const row={title:d.title.trim(),who:d.who,type:d.type,start_date:d.start_date,end_date:d.end_date&&d.end_date>=d.start_date?d.end_date:null,from_place:d.from_place,to_place:d.to_place,status:d.status,comes:d.comes,notes:d.notes,updated_at:new Date().toISOString()};
-    if(MOVE.includes(row.type)&&!row.to_place){const o=Object.keys(PEOPLE).find(k=>k!==row.who);row.to_place=PEOPLE[o].city;if(!row.from_place)row.from_place=PEOPLE[row.who].city}
-    const {error}=id?await sb.from('events').update(row).eq('id',id):await sb.from('events').insert(row);
-    if(error)return toast('Erreur : '+error.message);$('dlg').close();load()};
-  if(id)$('del').onclick=async()=>{if(!confirm('Supprimer cet événement ?'))return;const {error}=await sb.from('events').delete().eq('id',id);if(error)return toast(error.message);$('dlg').close();load()}}
-$('dlg').addEventListener('click',e=>{if(e.target===$('dlg'))$('dlg').close()});
-init();
-if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-</script></body></html>
- 
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;550;600;650&display=swap">
+<link rel="stylesheet" href="styles.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" defer></script>
+<script src="config.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<main class="wrap" id="app"></main>
+<dialog id="dlg" aria-label="Événement"></dialog>
+</body>
+</html>
