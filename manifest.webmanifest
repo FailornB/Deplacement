@@ -1,12 +1,12 @@
 {
-  "name": "Trajets",
-  "short_name": "Trajets",
-  "description": "Planning partagé : qui est où, et à quelle heure.",
+  "name": "À deux — Planning partagé",
+  "short_name": "À deux",
+  "description": "Trajets, télétravail, congés et moments importants à deux.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f6f6f7",
-  "theme_color": "#f6f6f7",
+  "background_color": "#f4f6f9",
+  "theme_color": "#172238",
   "lang": "fr",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
