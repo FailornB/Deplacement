@@ -1,6 +1,6 @@
 # À deux — Planning partagé (anciennement Trajets)
 
-Planning partagé de Florian et Kaoutar. PWA statique, sans build, compatible avec le projet Supabase et le déploiement Vercel d'origine.
+Planning partagé de Florian et Kaoutar. PWA statique, sans build, sur Vercel, avec un serveur gratuit chez Cloudflare (Workers et base D1). Supabase n'est plus utilisé depuis le 29 décembre 2026.
 
 ## Nouveautés
 
@@ -11,15 +11,22 @@ Planning partagé de Florian et Kaoutar. PWA statique, sans build, compatible av
 - Un événement appartient à une personne et peut avoir un deuxième participant. Les déplacements continuent de modifier **uniquement la position de la personne concernée**.
 - Récurrences hebdomadaires et annuelles, avec date de fin facultative. Une modification ou suppression concerne la série entière. Pour deux jours de télétravail réguliers, créer deux séries hebdomadaires. Les anniversaires du 29 février s'affichent uniquement les années bissextiles.
 - Export JSON et iCalendar (.ics), affichage clair/sombre et navigation mobile.
-- Mode démonstration accessible via `?demo=1`, entièrement local, avec des données fictives. Il ne contacte pas la table Supabase et ne modifie pas les données réelles.
+- Mode démonstration accessible via `?demo=1`, entièrement local, avec des données fictives. Il ne contacte pas le serveur et ne modifie pas les données réelles.
 
-## Installation / mise à jour
+## Mise en ligne
 
-1. **Sauvegarder la base** et vérifier la configuration RLS de `public.events` : seules les personnes autorisées doivent pouvoir lire et modifier le planning. La clé anon est celle du client public et ne doit pas être remplacée par une clé de service. Les rendez-vous privés et congés sont désormais stockés dans la même table.
-2. Dans **Supabase → SQL Editor**, exécuter l'intégralité de [supabase.sql](supabase.sql). Cette migration ajoute les colonnes d'agenda, étend les types autorisés et conserve les lignes existantes. Elle ne modifie pas les comptes ni les politiques RLS. Si des contraintes personnalisées ou un domaine personnalisé existent, les vérifier avant exécution.
-3. Remplacer les fichiers du dépôt par ceux de cette version (conserver `config.js` selon le projet). Pas d'installation npm ni de build. Vercel peut continuer à servir le dossier.
-4. Actualiser le site, se connecter, vérifier la création d'un événement de test et sa synchronisation entre les deux comptes. La migration doit être appliquée avant le déploiement pour activer toutes les fonctionnalités.
-5. Pour installer : iPhone, Partager → Sur l'écran d'accueil ; Android, Installer l'application. Le service worker privilégie les fichiers réseau et conserve les ressources statiques en cache. Les événements en cache sont isolés par compte ; les modifications exigent une connexion.
+Chaque envoi sur `main` met à jour les deux côtés tout seul :
+- **Vercel** (projet `transport`) sert le site. `vercel.json` fait suivre `/api/*` au serveur, sur la même adresse.
+- **Cloudflare** (projet `trajets`) publie `cloudflare/serveur.js`. Les données sont dans la base D1 `trajets`, les tables se créent seules.
+
+Pour installer l'application : iPhone, Partager → Sur l'écran d'accueil ; Android, Installer l'application.
+
+## Comptes
+
+- Un compte de l'ancienne base est repris à la première connexion, avec le même mot de passe, tant que l'ancien projet Supabase est actif. Les événements ont été repris à la toute première connexion.
+- Ensuite : Réglages → Inviter, qui crée un lien valable 7 jours et une seule fois. Il sert à ajouter quelqu'un ou à changer un mot de passe oublié.
+- Tous les comptes voient et modifient tout le planning.
+- Le mot de passe ne quitte pas l'appareil : le navigateur en tire une clé (PBKDF2, 310 000 tours), et le serveur ne garde qu'une empreinte salée. La session est un cookie illisible par la page, valable 180 jours.
 
 ## Développement
 
@@ -34,16 +41,15 @@ Le modèle temporel originel a été conservé : horaires aller/retour facultati
 
 Le calendrier indique les jours fériés français (dates mobiles 2026–2028), pas le calendrier spécifique de chaque employeur. Le temps ensemble est une estimation de co-présence géographique, non une garantie de disponibilité ; les projets au statut Idée sont inclus. Lors d'un chevauchement de rendez-vous horaires le jour de début, un avertissement permet de vérifier la saisie.
 
-## Schéma
+## Données
 
-Table existante `events` : id, title, who, type, start_date, end_date, from_place, to_place, status, comes, notes, updated_at, created_by, out_dep, out_arr, ret_dep, ret_arr.
-
-Nouvelles colonnes : start_time, end_time, location, recurrence (none/weekly/yearly), repeat_until. Les lignes historiques sans nouvelles colonnes conservent leur interprétation.
+Table `evenements` : id, title, who, type, start_date, end_date, from_place, to_place, status, comes, notes, out_dep, out_arr, ret_dep, ret_arr, start_time, end_time, location, recurrence (none/weekly/yearly), repeat_until, created_by, updated_at. Le numéro `version` de la table `etat` change à chaque modification : l'application le lit toutes les 20 secondes, page visible, et ne recharge le planning que s'il a bougé.
 
 ## Structure
 
-- `app.js` : modèle temporel, agenda, formulaires, accès Supabase, mode démo.
+- `app.js` : modèle temporel, agenda, formulaires, mode démo.
+- `serveur.js` : liaison avec le serveur.
+- `cloudflare/serveur.js`, `wrangler.jsonc` : le serveur.
 - `styles.css` : interface responsive et thèmes.
 - `index.html`, `manifest.webmanifest`, `sw.js` : PWA.
-- `supabase.sql` : migration idempotente.
 - `test/` : tests du modèle et de l'agenda.

@@ -1,5 +1,5 @@
-const CACHE = 'a-deux-v4';
-const SHELL = ['./','./index.html','./styles.css','./app.js','./config.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+const CACHE = 'a-deux-v5';
+const SHELL = ['./','./index.html','./styles.css','./app.js','./serveur.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
   self.skipWaiting();
@@ -9,9 +9,8 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
-  // Cache only the static shell and the Supabase public SDK, never auth/API data.
-  const sdk = url.href === 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js';
-  if(e.request.method!=='GET'||(!sdk&&url.origin!==location.origin))return;
+  // Seuls les fichiers du site sont gardés, jamais les réponses du serveur.
+  if(e.request.method!=='GET'||url.origin!==location.origin||url.pathname.startsWith('/api/'))return;
   if(url.pathname.endsWith('/sw.js'))return;
   e.respondWith(fetch(e.request).then(res=>{
     if(res.ok||res.type==='opaque')caches.open(CACHE).then(c=>c.put(e.request,res.clone())).catch(()=>{});

@@ -138,17 +138,14 @@ const otherKey = p => Object.keys(PEOPLE).find(k => k !== p);
 
 /* ===================== État ===================== */
 
-const cfg = window.CFG || {};
 const demo = /[?&]demo=1(?:&|$)/.test(window.location?.search || '');
-const configured = Boolean(cfg.SUPABASE_URL) && !String(cfg.SUPABASE_URL).includes('VOTRE');
-const ready = Boolean(configured && typeof supabase !== 'undefined');
-const sb = ready && !demo ? supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY) : null;
+const srv = !demo && window.Serveur || null;
 
-let user = null, EV = [], online = false, channel = null, loadSeq = 0;
+let user = null, EV = [], online = false, veille = null, version = -1, loadSeq = 0;
 let tab = 'home', cursor = new Date(), filter = 'all', category = 'all', selDay = todayKey();
 let calMode = window.innerWidth && window.innerWidth < 680 ? 'week' : 'month';
 let search = '', horizon = 90, formBusy = false, loaded = false;
-let schemaReady = false;
+let invite = '', inviteCode = window.location?.hash?.match(/^#invitation=([0-9a-f]{48})$/)?.[1] || '';
 const isMove = e => Boolean(TYPES[e.type]?.move);
 const participants = e => [...new Set([e.who, e.comes].filter(p => PEOPLE[p]))];
 const applies = e => (filter === 'all' || participants(e).includes(filter)) &&
@@ -368,42 +365,30 @@ function demoEvents() {
 }
 async function load() {
   if (demo) { render(); return; }
-  if (!sb || !user) return;
+  if (!srv || !user) return;
   const seq=++loadSeq, uid=user.id;
   try {
-    let data=[], error=null;
-    for(let offset=0;;offset+=500) {
-      const page=await sb.from('events').select('*').order('start_date').order('id').range(offset,offset+499);
-      if(seq!==loadSeq || user?.id!==uid) return;
-      if(page.error){error=page.error;break;}
-      data.push(...(page.data||[]));
-      if(!page.data || page.data.length<500)break;
-    }
+    const {v,rows}=await srv.lire();
     if(seq!==loadSeq || user?.id!==uid) return;
-    online=!error;
-    loaded=true;
-    if(!error) {
-      setEvents(data);
-      writeLocal(accountKey(),EV);
-      if (data.length) schemaReady=Object.hasOwn(data[0],'recurrence');
-      else {
-        const probe=await sb.from('events').select('recurrence').limit(1);
-        if(seq!==loadSeq || user?.id!==uid) return;
-        schemaReady=!probe.error;
-      }
-    }
-  } catch { if(seq===loadSeq) {online=false; loaded=true;} }
+    online=true; loaded=true; version=v;
+    setEvents(rows);
+    writeLocal(accountKey(),EV);
+  } catch(e) { if(seq===loadSeq) {if(e.code===401)return useSession(null);online=false; loaded=true;} }
   if(seq===loadSeq) render();
 }
-function listen() {
-  if (channel || !sb || !user) return;
-  channel=sb.channel('ev').on('postgres_changes',{event:'*',schema:'public',table:'events'},()=>load()).subscribe();
+// Regarde toutes les 20 secondes, page visible, si l'autre a changé quelque chose.
+async function regarder() {
+  if (!srv || !user || document.hidden || formBusy) return;
+  try { const {v}=await srv.version(); if (v!==version || !online) load(); }
+  catch(e) { if(e.code===401) useSession(null); else if(online) {online=false; if(!$('dlg')?.open) render();} }
 }
+function listen() { if (!veille && srv && user) veille=setInterval(regarder,20000); }
 function useSession(next) {
   if (next?.id===user?.id) return;
   loadSeq++;
-  if(channel) {sb.removeChannel(channel);channel=null;}
-  user=next||null; online=false; loaded=false; schemaReady=false;
+  if(veille) {clearInterval(veille);veille=null;}
+  version=-1; invite='';
+  user=next||null; online=false; loaded=false;
   setEvents(user?readLocal(accountKey())||[]:[]);
   if ($('dlg')?.open) $('dlg').close();
   render();
@@ -413,15 +398,15 @@ async function init() {
   if(demo) {
     user={id:'demo',email:'Mode démonstration'};
     setEvents(readLocal(demoKey)||demoEvents());
-    schemaReady=true; online=true; loaded=true; render(); return;
+    online=true; loaded=true; render(); return;
   }
   render();
-  if(!sb) return;
-  try {
-    const {data}=await sb.auth.getSession();
-    useSession(data.session?.user||null);
-    sb.auth.onAuthStateChange((_,session)=>setTimeout(()=>useSession(session?.user||null),0));
-  } catch { toast('Connexion au service indisponible.'); }
+  if(!srv) return;
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)regarder();});
+  const connu=srv.connu(); // hors ligne : on montre le planning gardé sur l'appareil
+  if(connu&&!inviteCode)useSession(connu);
+  try { const u=await srv.moi(); if(!inviteCode||u)useSession(u); }
+  catch { if(!user)toast('Connexion au service indisponible.'); }
 }
 
 /* ===================== Composants communs ===================== */
@@ -440,22 +425,24 @@ const typeBadge=e=>`<span class="type-badge" style="--type:${typeOf(e).color}">$
 function render() {
   const root=$('app');
   if(!user) {
-    const canLogin=!!sb;
+    const canLogin=!!srv, nouveau=!!inviteCode;
     root.innerHTML=`<section class="login-layout"><div class="login-visual"><div class="brand">${brand()}</div>
       <div class="login-content"><span class="login-heart">${icon('heart',48)}</span><h1>Les kilomètres<br>n’empêchent pas<br>d’être ensemble.</h1><p>Vos trajets, vos jours de télétravail, vos rendez-vous et les moments importants — au même endroit.</p><div class="login-cities">${avatar('florian')} Genève <span>↔</span> Soissons ${avatar('kaoutar')}</div></div></div>
-      <div class="login-panel"><div class="brand login-mobile-brand">${brand()}</div><form id="login" class="login-form"><h2>Bon retour !</h2><p class="sub">${canLogin?'Connectez-vous à votre espace partagé.':configured?'Le service de connexion est momentanément indisponible.':'Configurez Supabase dans config.js pour activer la synchronisation.'}</p>
+      <div class="login-panel"><div class="brand login-mobile-brand">${brand()}</div><form id="login" class="login-form"><h2>${nouveau?'Bienvenue !':'Bon retour !'}</h2><p class="sub">${!canLogin?'Le service de connexion est momentanément indisponible.':nouveau?'Choisissez votre adresse et votre mot de passe pour rejoindre le planning.':'Connectez-vous à votre espace partagé.'}</p>
       ${canLogin?`<label class="field">Adresse e-mail<input name="email" type="email" required autocomplete="email" placeholder="Votre adresse e-mail"></label>
-      <label class="field">Mot de passe<input name="password" type="password" required autocomplete="current-password"></label>
-      <button class="btn primary full" type="submit">Se connecter</button>`:''}
+      <label class="field">Mot de passe<input name="password" type="password" required ${nouveau?'minlength="8" autocomplete="new-password"':'autocomplete="current-password"'}></label>
+      <button class="btn primary full" type="submit">${nouveau?'Rejoindre le planning':'Se connecter'}</button>`:''}
       <a class="btn full" href="?demo=1">Découvrir avec des données fictives</a></form></div></section>`;
     if(canLogin) $('login').onsubmit=async ev=>{
       ev.preventDefault(); const f=ev.target, button=f.querySelector('button');
       button.disabled=true; button.textContent='Connexion…';
+      const email=f.email.value.trim(), passe=f.password.value;
       try {
-        const {error}=await sb.auth.signInWithPassword({email:f.email.value.trim(),password:f.password.value});
-        if(error) toast('Connexion refusée : '+error.message);
-      } catch {toast('Connexion indisponible. Réessayez.');}
-      finally {button.disabled=false; button.textContent='Se connecter';}
+        const u=nouveau?await srv.rejoindre(inviteCode,email,passe):await srv.entrer(email,passe);
+        if(nouveau){inviteCode='';window.history.replaceState(null,'',window.location.pathname);}
+        useSession(u);
+      } catch(e) {toast(e.code?e.message:'Connexion indisponible. Réessayez.');}
+      finally {button.disabled=false; button.textContent=nouveau?'Rejoindre le planning':'Se connecter';}
     };
     return;
   }
@@ -468,7 +455,6 @@ function render() {
     </aside>
     <div class="main-shell"><header class="topbar"><button class="brand mobile-brand" data-act="tab" data-arg="home">${brand()}</button><div class="desktop-date">${icon('cal',17)} ${fmtLong(todayKey())}</div><div class="topbar-right">${syncBadge()}<button class="icon-btn" data-act="tab" data-arg="me" aria-label="Réglages">${icon('settings',20)}</button></div></header>
     <main class="content" id="content">${demo?'<div class="notice demo-notice"><span>Mode démo · les données sont fictives et restent dans ce navigateur.</span><a href="./index.html">Quitter</a></div>':''}
-    ${!demo&&loaded&&online&&!schemaReady?'<div class="notice"><span>La migration Supabase est nécessaire pour les nouveaux types et les récurrences.</span><button class="text-btn" data-act="tab" data-arg="me">Détails</button></div>':''}
     ${views[tab]()}</main>
     </div><button class="mobile-fab" data-act="new" aria-label="Nouvel événement">${icon('plus',27)}</button>
     <nav class="bottom-nav" aria-label="Navigation mobile">${nav()}</nav>
@@ -609,7 +595,8 @@ function buildLinks() {
 function viewMe() {
   return pageHead('Réglages','Votre espace et les options du planning.')+
     `<div class="settings-grid"><section class="card settings-card"><h2>Compte</h2><div class="setting-line">${avatar('florian')}${avatar('kaoutar')}<div><strong>Florian & Kaoutar</strong><p class="muted small">${esc(user.email)}</p></div></div><button class="btn danger" data-act="logout">${icon('out',18)} ${demo?'Quitter la démo':'Se déconnecter'}</button></section>
-    <section class="card settings-card"><h2>Synchronisation</h2>${syncBadge()}<p class="muted">${demo?'Les modifications de la démonstration sont enregistrées localement.':online?'Les événements sont partagés via Supabase.':'Les données mises en cache sont visibles hors ligne ; les modifications exigent une connexion.'}</p><button class="btn" data-act="reload">${icon('refresh',18)} Actualiser</button>${!demo&&!schemaReady?'<p class="notice">Migration requise : exécutez supabase.sql dans le SQL Editor de votre projet Supabase, puis actualisez.</p>':''}</section>
+    <section class="card settings-card"><h2>Synchronisation</h2>${syncBadge()}<p class="muted">${demo?'Les modifications de la démonstration sont enregistrées localement.':online?'Les changements de l’un apparaissent chez l’autre en moins d’une minute.':'Les données mises en cache sont visibles hors ligne ; les modifications exigent une connexion.'}</p><button class="btn" data-act="reload">${icon('refresh',18)} Actualiser</button></section>
+    ${demo?'':`<section class="card settings-card"><h2>Inviter ou changer de mot de passe</h2><p class="muted">Créez un lien, valable 7 jours et une seule fois. La personne y choisit son mot de passe. Avec une adresse déjà connue, il remplace l’ancien mot de passe.</p>${invite?`<label class="field">Lien à envoyer<input readonly value="${esc(invite)}"></label><button class="btn" data-act="partager">Copier ou envoyer</button>`:'<button class="btn" data-act="inviter">Créer un lien</button>'}</section>`}
     <section class="card settings-card"><h2>Vos données</h2><p class="muted">Exportez le planning pour le sauvegarder ou l’importer dans un autre calendrier.</p><div class="setting-actions"><button class="btn" data-act="export">${icon('down',18)} JSON</button><button class="btn" data-act="ics">${icon('cal',18)} Calendrier .ics</button></div></section>
     <section class="card settings-card"><h2>Installer « À deux »</h2><p class="muted">iPhone : bouton Partager, puis « Sur l’écran d’accueil ». Android : menu du navigateur, puis « Installer l’application ».</p>${demo?'<button class="btn" data-act="reset-demo">Réinitialiser la démo</button>':''}</section></div>`;
 }
@@ -694,9 +681,7 @@ function openEvent(id,date,initialType) {
     const row={title:data.title.trim(),who:data.who,type:data.type,start_date:data.start_date,end_date:data.end_date||null,status:data.status,comes:data.comes===data.who?'none':data.comes||'none',notes:data.notes,from_place:moves?(data.from_place.trim()||PEOPLE[data.who].city):'',to_place:moves?(data.to_place.trim()||PEOPLE[otherKey(data.who)].city):'',out_dep:moves?data.out_dep||null:null,out_arr:moves?data.out_arr||null:null,ret_dep:moves&&data.end_date?data.ret_dep||null:null,ret_arr:moves&&data.end_date?data.ret_arr||null:null,updated_at:new Date().toISOString()};
     if(moves&&row.end_date){const {out,ret}=legs(row);if(ret.dep<out.arr)return fail('Le retour doit être après l’arrivée de l’aller.');}
     const extended={start_time:moves?null:data.start_time||null,end_time:moves?null:data.end_time||null,location:moves?'':data.location.trim(),recurrence:moves?'none':data.recurrence,repeat_until:!moves&&data.recurrence!=='none'?data.repeat_until||null:null};
-    const newer=!['visite','train','avion','voiture','tt','reunion','autre'].includes(data.type)||extended.start_time||extended.end_time||extended.location||extended.recurrence!=='none';
-    if(newer&&!schemaReady&&!demo)return fail('Exécutez la migration supabase.sql pour activer cette fonctionnalité.');
-    if(schemaReady||demo)Object.assign(row,extended);
+    Object.assign(row,extended);
     // Détecter un chevauchement de rendez-vous horaires sans bloquer les cas légitimes.
     if(!moves&&row.start_time&&row.end_time&&(!row.end_date||row.end_date===row.start_date)){
       const overlaps=dayEvents(row.start_date).filter(x=>String(x.id)!==String(id)&&!isMove(x)&&participants(x).some(p=>participants(row).includes(p))&&hm(x.start_time)&&hm(x.end_time)&&hm(x.start_time)<row.end_time&&row.start_time<hm(x.end_time));
@@ -708,11 +693,10 @@ function openEvent(id,date,initialType) {
         const newRow={...row,id:id||'demo-'+Date.now()};
         setEvents(id?EV.map(x=>String(x.id)===String(id)?{...x,...newRow}:x):[...EV,newRow]);writeLocal(demoKey,EV);
       }else{
-        const {error}=id?await sb.from('events').update(row).eq('id',id):await sb.from('events').insert(row);
-        if(error)return fail('Enregistrement impossible : '+error.message);
+        await srv.ecrire(id,row);
       }
       $('dlg').close();toast('Événement enregistré.');load();
-    }catch{fail('Connexion indisponible. Réessayez.');}
+    }catch(e){fail(e.code?e.message:'Connexion indisponible. Réessayez.');}
     finally{formBusy=false;if($('save'))$('save').disabled=false;}
   };
   if(id)$('del').onclick=async()=>{
@@ -720,7 +704,7 @@ function openEvent(id,date,initialType) {
     formBusy=true;
     try{
       if(demo){setEvents(EV.filter(x=>String(x.id)!==String(id)));writeLocal(demoKey,EV);}
-      else{const{error}=await sb.from('events').delete().eq('id',id);if(error)return toast(error.message);}
+      else await srv.effacer(id);
       $('dlg').close();toast('Événement supprimé.');load();
     }catch{toast('Suppression impossible.');}
     finally{formBusy=false;}
@@ -768,8 +752,11 @@ const ACTIONS={
   export:exportJson,ics:exportIcs,
   logout:async()=>{if(demo){window.location.href='./index.html';}else{
     try{localStorage.removeItem(accountKey());localStorage.removeItem('ev_cache');}catch{}
-    await sb?.auth.signOut();
+    try{await srv?.sortir();}catch{return toast('Connexion indisponible. Réessayez.');}
+    useSession(null);
   }},
+  inviter:async()=>{try{invite=location.origin+location.pathname+'#invitation='+await srv.inviter();render();}catch(e){toast(e.code?e.message:'Connexion indisponible. Réessayez.');}},
+  partager:async()=>{try{if(navigator.share)await navigator.share({title:'À deux',url:invite});else{await navigator.clipboard.writeText(invite);toast('Lien copié.');}}catch{}},
   'reset-demo':()=>{if(confirm('Réinitialiser toutes les données fictives ?')){setEvents(demoEvents());writeLocal(demoKey,EV);render();}},
 };
 document.addEventListener('click',ev=>{
