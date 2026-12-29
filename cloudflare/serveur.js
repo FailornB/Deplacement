@@ -1,5 +1,6 @@
 // À deux : serveur du planning (Cloudflare Workers + base D1, offre gratuite).
 // Le mot de passe ne quitte jamais l'appareil : le navigateur en tire une clé (PBKDF2), le serveur n'en garde qu'une empreinte salée.
+import '../ics.js';
 const JOUR = 86400000, DUREE = 180 * JOUR;
 // Ancienne base : sert une seule fois, pour reprendre les comptes et les événements. Valeurs publiques.
 const ANCIEN = 'https://apvhvaudpfjanshwjwml.supabase.co', ANCIENNE_CLE = 'sb_publishable_9y5EBSzDDCZvZHSMuFI4Tg_Ug8K0g8X';
@@ -8,7 +9,7 @@ const LIMITE = Date.parse('2026-12-29T00:00:00Z'); // seuls les comptes qui exis
 const TYPES = ['visite','train','avion','voiture','tt','reunion','autre','bureau','conge','rtt','repos','anniversaire','rendezvous','soiree','famille','echeance'];
 const parmi = l => v => l.includes(v) ? v : null;
 const texte = n => v => v == null ? '' : String(v).slice(0, n);
-const date = v => typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) && !isNaN(Date.parse(v)) ? v : null;
+const date = v => { if (typeof v !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(v)) return null; const d = new Date(v + 'T00:00:00Z'); return !isNaN(d) && d.toISOString().slice(0, 10) === v ? v : null; };
 const heure = v => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(v) ? (v.length === 5 ? v + ':00' : v) : null;
 const COLS = {
   title: texte(120), who: parmi(['florian','kaoutar']), type: parmi(TYPES), start_date: date, end_date: date,
@@ -16,7 +17,14 @@ const COLS = {
   comes: v => parmi(['florian','kaoutar','none'])(v) ?? 'none', notes: texte(4000),
   out_dep: heure, out_arr: heure, ret_dep: heure, ret_arr: heure, start_time: heure, end_time: heure,
   location: texte(200), recurrence: v => parmi(['none','weekly','yearly'])(v) ?? 'none', repeat_until: date,
+  price: v => { const n = v == null || v === '' ? NaN : Math.round(Number(String(v).replace(',', '.')) * 100) / 100; return n >= 0 && n < 100000 ? String(n) : null; },
+  booking: texte(300),
+  skip_dates: v => [...new Set(String(v || '').split(',').filter(date))].sort().slice(-400).join(','),
+  week_days: v => [...new Set(String(v || '').replace(/[^1-7]/g, ''))].sort().join(''),
+  week_step: v => parmi(['1','2','3','4'])(String(v)) ?? '1',
 };
+// Colonnes ajoutées après coup : une ancienne version du site encore ouverte ne doit pas les vider.
+const AJOUTS = ['price', 'booking', 'skip_dates', 'week_days', 'week_step'];
 const NOMS = Object.keys(COLS);
 const TABLES = [
   `create table if not exists comptes (id text primary key, email text not null unique, sel text not null, empreinte text not null, cree integer not null)`,
@@ -24,7 +32,8 @@ const TABLES = [
   `create table if not exists invitations (code text primary key, par text not null, fin integer not null)`,
   `create table if not exists essais (cle text primary key, n integer not null, fin integer not null)`,
   `create table if not exists etat (k text primary key, v text not null)`,
-  `create table if not exists evenements (id text primary key, ${NOMS.map(n => n + ' text').join(', ')}, created_by text, updated_at text not null)`,
+  `create table if not exists flux (code text primary key, compte text not null unique, cree integer not null)`,
+  `create table if not exists evenements (id text primary key, ${NOMS.map(n => n + ' text').join(', ')}, created_by text, updated_at text not null, updated_by text)`,
 ];
 
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
@@ -44,11 +53,19 @@ export function propre(o) {
   if (r.end_date && r.end_date < r.start_date) throw new Refus('La date de fin est avant la date de début.');
   return r;
 }
-const ajout = (db, id, r, par, quand) => db.prepare(`insert or ignore into evenements (id, ${NOMS.join(', ')}, created_by, updated_at) values (${Array(NOMS.length + 3).fill('?').join(', ')})`).bind(id, ...NOMS.map(n => r[n]), par, quand);
+const ajout = (db, id, r, par, quand) => db.prepare(`insert or ignore into evenements (id, ${NOMS.join(', ')}, created_by, updated_at, updated_by) values (${Array(NOMS.length + 4).fill('?').join(', ')})`).bind(id, ...NOMS.map(n => r[n]), par, quand, par);
 const monter = db => db.prepare(`insert into etat (k, v) values ('version', '1') on conflict(k) do update set v = cast(v as integer) + 1`);
 
 let pret;
-const preparer = db => pret ||= db.batch(TABLES.map(t => db.prepare(t))).catch(e => { pret = null; throw e; });
+async function installer(db) {
+  await db.batch(TABLES.map(t => db.prepare(t)));
+  const la = new Set((await db.prepare('pragma table_info(evenements)').all()).results.map(c => c.name));
+  for (const n of [...AJOUTS, 'updated_by']) if (!la.has(n)) {
+    try { await db.prepare(`alter table evenements add column ${n} text`).run(); }
+    catch (e) { if (!/duplicate column/i.test(e.message)) throw e; } // deux démarrages en même temps
+  }
+}
+const preparer = db => pret ||= installer(db).catch(e => { pret = null; throw e; });
 
 async function ouvrir(db, compte) {
   const j = alea(); await db.batch([
@@ -110,17 +127,39 @@ export async function repondre(q, env, aller = fetch) {
       const e = mail(c.email), cle = cleOk(c.cle), code = await sha(String(c.code || ''));
       const i = await db.prepare('delete from invitations where code = ? and fin > ? returning code').bind(code, Date.now()).first();
       if (!i) throw new Refus('Ce lien a déjà servi ou n’est plus valable.', 403);
-      return ouvrir(db, await poser(db, crypto.randomUUID(), e, cle));
+      const k = await poser(db, crypto.randomUUID(), e, cle);
+      await db.prepare('delete from sessions where compte = ?').bind(k.id).run(); // nouveau mot de passe : les anciens appareils sont déconnectés
+      return ouvrir(db, k);
+    }
+    const abo = p.match(/^\/api\/calendrier\/([0-9a-f]{48})\.ics$/)?.[1];
+    if (abo && m === 'GET') {
+      if (!await db.prepare('select 1 from flux where code = ?').bind(abo).first()) throw new Refus('Ce lien n’est plus valable.', 404);
+      const l = (await db.prepare('select * from evenements order by start_date, id').all()).results;
+      return new Response(globalThis.Ics.texte(l), { headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': 'inline; filename="a-deux.ics"', 'x-content-type-options': 'nosniff', 'x-robots-tag': 'noindex' } });
     }
     const moi = await qui(db, q); if (route === 'GET /api/moi') return rep({ user: moi });
     if (route === 'POST /api/sortir') { const j = jetonDe(q); if (j) await db.prepare('delete from sessions where jeton = ?').bind(await sha(j)).run(); return rep({ ok: true }, 200, { 'set-cookie': temoin('', 0) }); }
     if (!moi) throw new Refus('Reconnectez-vous.', 401);
     if (route === 'POST /api/invitation') { const code = alea(24); await db.batch([db.prepare('delete from invitations where fin < ?').bind(Date.now()), db.prepare('insert into invitations values (?, ?, ?)').bind(await sha(code), moi.id, Date.now() + 7 * JOUR)]); return rep({ code }); }
+    if (p === '/api/flux') {
+      if (m === 'POST') await db.prepare('insert or ignore into flux values (?, ?, ?)').bind(alea(24), moi.id, Date.now()).run();
+      if (m === 'DELETE') await db.prepare('delete from flux where compte = ?').bind(moi.id).run();
+      return rep({ code: (await db.prepare('select code from flux where compte = ?').bind(moi.id).first())?.code || null });
+    }
     if (route === 'GET /api/version') return rep({ v: +((await db.prepare(`select v from etat where k = 'version'`).first())?.v || 0) });
     if (route === 'GET /api/evenements') { const [v, l] = await db.batch([db.prepare(`select v from etat where k = 'version'`), db.prepare('select * from evenements order by start_date, id')]); return rep({ v: +(v.results[0]?.v || 0), rows: l.results }); }
     if (route === 'POST /api/evenements') { const id = crypto.randomUUID(); await db.batch([ajout(db, id, propre(c), moi.id, new Date().toISOString()), monter(db)]); return rep({ id }); }
     const id = p.match(/^\/api\/evenements\/([\w-]{1,64})$/)?.[1];
-    if (id && m === 'PUT') { const r = propre(c), [x] = await db.batch([db.prepare(`update evenements set ${NOMS.map(n => n + ' = ?').join(', ')}, updated_at = ? where id = ?`).bind(...NOMS.map(n => r[n]), new Date().toISOString(), id), monter(db)]); if (!x.meta.changes) throw new Refus('Cet événement a été supprimé.', 404); return rep({ id }); }
+    if (id && m === 'PUT') {
+      const r = propre(c), noms = NOMS.filter(n => !AJOUTS.includes(n) || n in c), base = typeof c.base === 'string' ? c.base : null;
+      // « base » : version que la personne avait sous les yeux. Si l'autre a enregistré entre-temps, on n'écrase rien en silence.
+      const x = await db.prepare(`update evenements set ${noms.map(n => n + ' = ?').join(', ')}, updated_at = ?, updated_by = ? where id = ?` + (base ? ' and updated_at = ?' : '')).bind(...noms.map(n => r[n]), new Date().toISOString(), moi.id, id, ...(base ? [base] : [])).run();
+      if (!x.meta.changes) {
+        if (base && await db.prepare('select 1 from evenements where id = ?').bind(id).first()) throw new Refus('Cet événement vient d’être modifié sur un autre appareil.', 409);
+        throw new Refus('Cet événement a été supprimé.', 404);
+      }
+      await monter(db).run(); return rep({ id });
+    }
     if (id && m === 'DELETE') { await db.batch([db.prepare('delete from evenements where id = ?').bind(id), monter(db)]); return rep({ ok: true }); }
     throw new Refus('Introuvable', 404);
   } catch (e) { if (e instanceof Refus) return rep({ error: e.message }, e.s); console.error(e.message); return rep({ error: 'Service momentanément indisponible.' }, 500); }

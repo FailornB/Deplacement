@@ -38,6 +38,7 @@
     version: () => appel('GET', 'version'),
     lire: () => appel('GET', 'evenements'),
     ecrire: (id, o) => appel(id ? 'PUT' : 'POST', 'evenements' + (id ? '/' + encodeURIComponent(id) : ''), o),
+    flux: async methode => (await appel(methode, 'flux')).code,
     effacer: id => appel('DELETE', 'evenements/' + encodeURIComponent(id)),
   };
 })();

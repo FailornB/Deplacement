@@ -8,6 +8,12 @@
   "background_color": "#f4f6f9",
   "theme_color": "#172238",
   "lang": "fr",
+  "id": "./index.html",
+  "shortcuts": [
+    { "name": "Nouveau séjour", "url": "./index.html?nouveau=visite", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Nouveau télétravail", "url": "./index.html?nouveau=tt", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Calendrier", "url": "./index.html#cal", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+  ],
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

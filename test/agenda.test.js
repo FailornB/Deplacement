@@ -30,8 +30,9 @@ const sandbox = {
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'ics.js'), 'utf8'), sandbox);
 const src = fs.readFileSync(APP, 'utf8') + `
-globalThis.__A = { occurrences, dayEvents, covers, monthStats, togetherMinutes, dayPlan, nextMeeting, icsContent,
+globalThis.__A = { occurrences, dayEvents, covers, monthStats, togetherMinutes, dayPlan, togetherSpans, togetherRanges, nightTogether, holiday, holidayIn, bridges, weekends, alerts, whoseTurn, tripText, fold, icsContent,
   setEV: setEvents, setFilter(p, c) {filter=p;category=c;}, applies, displayPeriod, viewHome, viewCal, viewAgenda,
   setCursor(d,mode){cursor=new Date(d+'T12:00');selDay=d;calMode=mode;},
 };`;
@@ -66,6 +67,42 @@ eq('Accueil rend les compteurs',T.viewHome().includes('Organisation du mois'),tr
 eq('Agenda rend la recherche',T.viewAgenda().includes('Rechercher un événement'),true);
 const ics=T.icsContent([e('anniversaire','2026-12-19',{recurrence:'yearly',notes:'A; B, C\nD'}),e('tt','2026-12-19',{recurrence:'weekly',repeat_until:'2027-01-19',start_time:'09:00',end_time:'10:00'})]);
 eq('Export annuel et fin exclusive du jour',ics.includes('RRULE:FREQ=YEARLY')&&ics.includes('DTEND;VALUE=DATE:20261220'),true);
-eq('Export hebdomadaire et date de fin',ics.includes('RRULE:FREQ=WEEKLY;UNTIL=20270119T235959'),true);
+eq('Export hebdomadaire et date de fin',ics.includes('RRULE:FREQ=WEEKLY;UNTIL=20270119T225959Z'),true);
 eq('Export évite les séparateurs non échappés',ics.includes('DESCRIPTION:A\\; B\\, C\\nD'),true);
-console.log('22 tests agenda passés');
+
+/* ---------- séries : jours, rythme, exceptions ---------- */
+const serie=e('tt','2027-01-05',{recurrence:'weekly',week_days:'15',skip_dates:'2027-01-15'}); // mardi 5 : premier jour réel vendredi 8
+eq('Plusieurs jours par semaine, sans le jour retiré',dates(T.occurrences([serie],'2027-01-01','2027-01-23')),['2027-01-08','2027-01-11','2027-01-18','2027-01-22']);
+eq('Une semaine sur deux',dates(T.occurrences([e('tt','2027-01-05',{recurrence:'weekly',week_step:'2'})],'2027-01-10','2027-02-05')),['2027-01-19','2027-02-02']);
+const ics2=T.icsContent([serie]);
+eq('Export : premier jour réel, jours et exception',['DTSTART;VALUE=DATE:20270108','BYDAY=MO,FR','EXDATE;VALUE=DATE:20270115'].every(x=>ics2.includes(x)),true);
+eq('Export : heure de Paris et lignes courtes',(()=>{const x=T.icsContent([e('soiree','2027-01-05',{start_time:'19:00',end_time:'20:00',notes:'é'.repeat(200)})]);return x.includes('DTSTART;TZID=Europe/Paris:20270105T190000')&&x.split('\r\n').every(l=>Buffer.byteLength(l)<=75);})(),true);
+/* ---------- jours fériés ---------- */
+eq('Fériés 2027',['2027-03-29','2027-05-06','2027-05-17'].map(T.holiday),['Lundi de Pâques','Ascension','Lundi de Pentecôte']);
+eq('Genève : Vendredi saint et Jeûne genevois',[T.holidayIn('2027-03-26','ge'),T.holidayIn('2027-09-09','ge'),T.holidayIn('2027-03-26','fr')],['Vendredi saint','Jeûne genevois','']);
+const pont=T.bridges('2027-01-02',200).find(b=>b.name==='Ascension');
+eq('Pont de l’Ascension',[pont.a,pont.b,pont.leave.join()],['2027-05-06','2027-05-09','2027-05-07']);
+/* ---------- lieux et temps ensemble ---------- */
+const f=(id,a,b,to,more={})=>({id,title:id,who:'florian',type:'visite',start_date:a,end_date:b,from_place:'Genève',to_place:to,status:'reserve',...more});
+T.setEV([f('a','2027-03-12','2027-03-14','soissons ',{out_arr:'21:00',ret_dep:'16:00'})]);
+eq('Une seule période sur trois jours',T.togetherSpans('2027-03-10',10),[{start:'2027-03-12T21:00',end:'2027-03-14T16:00',place:'soissons'}]);
+eq('Nuits ensemble',['2027-03-12','2027-03-13','2027-03-14'].map(T.nightTogether),[true,true,false]);
+T.setEV([{...f('b','2027-03-12','2027-03-14',''),who:'kaoutar',from_place:'Soissons',to_place:'Geneve'}]);
+eq('Sans accent, c’est la même ville',T.togetherRanges('2027-03-13').length,1);
+T.setEV([f('c','2027-07-01','2027-07-08','Lisbonne',{comes:'kaoutar'})]);
+eq('Voyage à deux : ensemble sur place, chacun rentre chez soi',[T.togetherRanges('2027-07-04')[0].place,T.dayPlan('kaoutar','2027-07-09')[0].place,T.dayPlan('florian','2027-07-09')[0].place],['Lisbonne','Soissons','Genève']);
+T.setEV([f('d','2027-03-12','2027-03-14','Soissons'),f('d2','2027-03-14','2027-03-16','Lisbonne',{from_place:'Soissons'})]);
+eq('Départ le jour du retour : reste à Lisbonne',T.dayPlan('florian','2027-03-15').map(s=>s.place),['Lisbonne']);
+T.setEV([f('g','2027-03-01','2027-03-30','Soissons'),f('g2','2027-03-10','2027-03-12','Paris',{from_place:'Soissons'})]);
+eq('Aller-retour pendant un long séjour',['2027-03-11','2027-03-20','2027-03-31'].map(d=>T.dayPlan('florian',d)[0].place),['Paris','Soissons','Genève']);
+/* ---------- alertes et idées ---------- */
+T.setEV([f('h','2027-03-12','2027-03-14','Soissons'),{...f('i','2027-03-12','2027-03-14','Genève'),who:'kaoutar',from_place:'Soissons'}]);
+eq('Alerte quand les deux se croisent',T.alerts('2027-03-08').filter(a=>a.id.startsWith('croise')).length,1);
+T.setEV([f('j','2027-03-12','2027-03-16','Soissons',{status:'decide'}),e('reunion','2027-03-15',{who:'florian',start_time:'10:00'})]);
+eq('Alertes : réservation, jours ouvrés, réunion',['reserver','absence','lieu'].map(x=>T.alerts('2027-03-08').some(a=>a.id.startsWith(x))),[true,true,true]);
+eq('Week-ends : ensemble puis libre',T.weekends('2027-03-08',2).map(w=>w.state),['ensemble','libre']);
+eq('À qui le tour',T.whoseTurn('2027-03-08'),'kaoutar');
+eq('Message à envoyer',T.tripText(f('k','2027-03-12','2027-03-14','Soissons',{out_dep:'17:30',out_arr:'21:00',ret_dep:'16:00'})),'Florian arrive à Soissons vendredi 12 mars à 21 h (départ 17 h 30). Retour dimanche 14 mars à 16 h.');
+T.setEV([]);
+eq('Accueil et année sans aucun événement',(()=>{T.setFilter('all','all');T.setCursor('2027-06-01','year');return T.viewCal().includes('year-grid')&&T.viewHome().includes('À planifier');})(),true);
+console.log('Tests agenda passés');
