@@ -1,0 +1,9 @@
+{
+  // Serveur du planning « À deux » (offre gratuite de Cloudflare). Le site lui-même reste sur Vercel.
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "trajets",
+  "main": "cloudflare/serveur.js",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [{ "binding": "DB", "database_name": "trajets", "database_id": "deed2ea0-795b-4c31-ae0f-ea53f3186a16" }],
+  "observability": { "enabled": true }
+}
