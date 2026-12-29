@@ -164,10 +164,12 @@ let user = null, EV = [], online = false, veille = null, version = -1, loadSeq =
 let tab = 'home', cursor = new Date(), filter = 'all', category = 'all', selDay = todayKey();
 let calMode = window.innerWidth && window.innerWidth < 680 ? 'week' : 'month';
 let search = '', horizon = 90, formBusy = false, loaded = false, formDirty = false, groupSeries = true;
-let me = PEOPLE[memo.get('moi')] ? memo.get('moi') : '', shownDay = todayKey(), allAlerts = false, fluxCode, meteo = null;
+let me = PEOPLE[memo.get('moi')] ? memo.get('moi') : '', shownDay = todayKey(), allAlerts = false, fluxCode, comptes, inviteRole = '', meteo = null;
 let price = { from:'GVA', to:'CDG', out:'', back:'', show:false };
 let invite = '', inviteCode = window.location?.hash?.match(/^#invitation=([0-9a-f]{48})$/)?.[1] || '';
 const isMove = e => Boolean(TYPES[e.type]?.move);
+/* Droits : un compte « lecture » voit tout et ne modifie rien. Le serveur le vérifie aussi. */
+const canEdit = () => user?.role !== 'lecture';
 const participants = e => [...new Set([e.who, e.comes].filter(p => PEOPLE[p]))];
 const applies = e => (filter === 'all' || participants(e).includes(filter)) &&
   (category === 'all' || TYPES[e.type]?.group === category);
@@ -524,7 +526,7 @@ async function load() {
 // Regarde toutes les 20 secondes, page visible, si l'autre a changé quelque chose.
 async function regarder() {
   if (!srv || !user || document.hidden || formBusy) return;
-  try { const {v}=await srv.version(); if (v!==version || !online) load(); }
+  try { const {v,role}=await srv.version(); if(role&&role!==(user.role||'complet')) useSession({...user,role}); if (v!==version || !online) load(); }
   catch(e) { if(e.code===401) useSession(null); else if(online) {online=false; if(!$('dlg')?.open) render();} }
 }
 function listen() { if (!veille && srv && user) veille=setInterval(regarder,20000); }
@@ -535,11 +537,14 @@ function shortcut() {
   openEvent(null,todayKey(),TYPES[t]?t:'visite');
 }
 function useSession(next) {
-  if (next?.id===user?.id) return;
+  if (next?.id===user?.id) {
+    if(next&&next.role&&next.role!==user.role){user=next;srv?.garder?.(next);invite='';comptes=undefined;if($('dlg')?.open)$('dlg').close();render();}
+    return;
+  }
   loadSeq++;
   if(veille) {clearInterval(veille);veille=null;}
   version=-1; invite='';
-  user=next||null; online=false; loaded=false; fluxCode=undefined;
+  user=next||null; online=false; loaded=false; fluxCode=undefined; comptes=undefined;
   setEvents(user?readLocal(accountKey())||[]:[]);
   if ($('dlg')?.open) $('dlg').close();
   render();
@@ -577,7 +582,7 @@ async function init() {
   window.addEventListener?.('online',()=>regarder());
   if(typeof setInterval==='function') setInterval(tick,30000);
   if(demo) {
-    user={id:'demo',email:'Mode démonstration'};
+    user={id:'demo',email:'Mode démonstration',role:/[?&]lecture=1/.test(window.location.search)?'lecture':'complet'};
     setEvents(readLocal(demoKey)||demoEvents());
     online=true; loaded=true; render(); shortcut(); return;
   }
@@ -598,7 +603,7 @@ const brand = () => '<span class="brand-icon">'+icon('heart',23)+'</span><span c
 const nav = () => NAV.map(([k,label,ic])=>`<button class="nav-link ${tab===k?'active':''}" data-act="tab" data-arg="${k}" ${tab===k?'aria-current="page"':''}>${icon(ic,21)}<span>${label}</span></button>`).join('');
 const syncBadge=()=>`<span class="sync-badge"><span class="sync-dot ${online?'':'off'}"></span>${demo?'Démonstration':!loaded?'Chargement…':online?'Synchronisé':'Hors ligne'}</span>`;
 const pageHead=(title,desc,action='')=>`<header class="page-head"><div><h1>${title}</h1><p class="sub">${desc}</p></div>${action}</header>`;
-const addBtn=(date='',label='Nouvel événement')=>`<button class="btn primary" data-act="new" data-arg="${esc(date)}">${icon('plus',18)}<span>${label}</span></button>`;
+const addBtn=(date='',label='Nouvel événement')=>!canEdit()?'':`<button class="btn primary" data-act="new" data-arg="${esc(date)}">${icon('plus',18)}<span>${label}</span></button>`;
 const avatar=(p,size='')=>`<span class="avatar ${size}" style="--p:${colorOf(p)}">${PEOPLE[p]?.n[0]||'?'}</span>`;
 const peopleText=e=>participants(e).map(p=>PEOPLE[p].n).join(' & ');
 const empty=(title,desc='',button='')=>`<div class="empty"><span class="empty-icon">${icon('cal',26)}</span><strong>${title}</strong>${desc?'<p>'+desc+'</p>':''}${button}</div>`;
@@ -641,14 +646,14 @@ function draw() {
   const views={home:viewHome,cal:viewCal,agenda:viewAgenda,prix:viewPrix,me:viewMe};
   root.innerHTML=`<div class="app-shell">
     <aside class="sidebar"><button class="brand" data-act="tab" data-arg="home">${brand()}</button>
-      <button class="btn primary sidebar-add" data-act="new">${icon('plus',19)} Nouvel événement</button>
+      ${canEdit()?`<button class="btn primary sidebar-add" data-act="new">${icon('plus',19)} Nouvel événement</button>`:''}
       <nav class="side-nav" aria-label="Navigation principale">${nav()}</nav>
       <div class="sidebar-bottom"><div class="side-people">${avatar('florian')}${avatar('kaoutar')}<span>Florian & Kaoutar<small>Planning commun</small></span></div>${syncBadge()}</div>
     </aside>
     <div class="main-shell"><header class="topbar"><button class="brand mobile-brand" data-act="tab" data-arg="home">${brand()}</button><div class="desktop-date">${icon('cal',17)} ${fmtLong(todayKey())}</div><div class="topbar-right">${syncBadge()}<button class="icon-btn" data-act="tab" data-arg="me" aria-label="Réglages">${icon('settings',20)}</button></div></header>
     <main class="content" id="content">${demo?'<div class="notice demo-notice"><span>Mode démo · les données sont fictives et restent dans ce navigateur.</span><a href="./index.html">Quitter</a></div>':''}
     ${views[tab]()}</main>
-    </div><button class="mobile-fab" data-act="new" aria-label="Nouvel événement">${icon('plus',27)}</button>
+    </div>${canEdit()?`<button class="mobile-fab" data-act="new" aria-label="Nouvel événement">${icon('plus',27)}</button>`:''}
     <nav class="bottom-nav" aria-label="Navigation mobile">${nav()}</nav>
     </div>`;
 }
@@ -717,7 +722,7 @@ const liveHome=()=>{const key=todayKey();let together=0,nights=0;const y=key.sli
     <section class="section"><div class="section-title"><h2>Les deux prochaines semaines</h2></div>${ribbon()}</section>`;};
 function alertBox() {
   const list=alerts(), shown=allAlerts?list:list.slice(0,3); if(!list.length) return '';
-  return `<section class="section"><div class="section-title"><h2>À surveiller</h2>${list.length>3?`<button class="text-btn" data-act="alerts">${allAlerts?'Réduire':'Tout voir ('+list.length+')'}</button>`:''}</div><div class="card alert-list">${shown.map(a=>`<div class="alert-row ${a.level}"><span class="event-icon">${icon(a.ic,18)}</span><button class="alert-main" data-act="${a.act}" data-arg="${esc(a.arg)}" data-date="${a.date}"><strong>${esc(a.text)}</strong><small>${esc(a.detail)}</small></button><button class="icon-btn quiet" data-act="hide-alert" data-arg="${esc(a.id)}" aria-label="Ne plus signaler">${icon('close',17)}</button></div>`).join('')}</div></section>`;
+  return `<section class="section"><div class="section-title"><h2>À surveiller</h2>${list.length>3?`<button class="text-btn" data-act="alerts">${allAlerts?'Réduire':'Tout voir ('+list.length+')'}</button>`:''}</div><div class="card alert-list">${shown.map(a=>`<div class="alert-row ${a.level}"><span class="event-icon">${icon(a.ic,18)}</span><button class="alert-main" data-act="${a.act==='prefill'&&!canEdit()?'jump':a.act}" data-arg="${esc(a.act==='prefill'&&!canEdit()?a.date:a.arg)}" data-date="${a.date}"><strong>${esc(a.text)}</strong><small>${esc(a.detail)}</small></button><button class="icon-btn quiet" data-act="hide-alert" data-arg="${esc(a.id)}" aria-label="Ne plus signaler">${icon('close',17)}</button></div>`).join('')}</div></section>`;
 }
 function newsBox() {
   const seen=memo.get('vu'); if(demo||!seen) return '';
@@ -727,12 +732,12 @@ function newsBox() {
 function viewHome() {
   const key=todayKey(), now=new Date(), upcoming=oncePerSeries(occurrences(EV,key,shiftDay(key,90)));
   const pending=upcoming.filter(e=>e.status==='idee').slice(0,4), from=iso(new Date(now.getFullYear(),now.getMonth(),1)), end=iso(new Date(now.getFullYear(),now.getMonth()+1,0));
-  const hello=now.getHours()<18?'Bonjour':'Bonsoir', title=me?`${hello} ${PEOPLE[me].n} !`:`${hello} à vous deux !`;
+  const hello=now.getHours()<18?'Bonjour':'Bonsoir', title=!canEdit()?`${hello} !`:me?`${hello} ${PEOPLE[me].n} !`:`${hello} à vous deux !`;
   const actions=[['visite','Séjour'],['train','Train'],['tt','Télétravail'],['conge','Congé'],['rtt','RTT'],['rendezvous','Rendez-vous'],['soiree','Sortie'],['anniversaire','Anniversaire']].map(([k,l])=>`<button class="quick-action" data-act="quick" data-arg="${k}" style="--type:${TYPES[k].color}"><span>${icon(TYPES[k].icon,21)}</span>${l}</button>`).join('');
-  return pageHead(title,'Voici votre organisation pour les jours à venir.',addBtn())+
-  (me||demo?'':`<div class="notice ask-me"><span>Qui utilise cet appareil ?</span><span class="pills">${Object.keys(PEOPLE).map(p=>`<button class="pill" data-act="moi" data-arg="${p}">${avatar(p,'micro')}${PEOPLE[p].n}</button>`).join('')}</span></div>`)+
+  return pageHead(title,canEdit()?'Voici votre organisation pour les jours à venir.':'Le planning de Florian et Kaoutar, mis à jour en direct.',addBtn())+
+  (me||demo||!canEdit()?'':`<div class="notice ask-me"><span>Qui utilise cet appareil ?</span><span class="pills">${Object.keys(PEOPLE).map(p=>`<button class="pill" data-act="moi" data-arg="${p}">${avatar(p,'micro')}${PEOPLE[p].n}</button>`).join('')}</span></div>`)+
   `<div id="live">${liveHome()}</div>${newsBox()}${alertBox()}
-    <section class="section"><div class="section-title"><h2>Ajouter rapidement</h2></div><div class="quick-grid">${actions}</div></section>
+    ${canEdit()?`<section class="section"><div class="section-title"><h2>Ajouter rapidement</h2></div><div class="quick-grid">${actions}</div></section>`:''}
     <div class="dashboard-bottom section"><section><div class="section-title"><h2>À venir</h2><button class="text-btn" data-act="tab" data-arg="agenda">Tout voir ${icon('arrow',16)}</button></div><div class="card event-list">${upcoming.length?rowsHtml(upcoming.slice(0,8)):empty('Rien de prévu','Ajoutez votre premier événement.')}</div></section>
     <section><div class="section-title"><h2>Organisation du mois</h2></div><div class="card month-stats"><p class="muted small">Jours planifiés (du lundi au vendredi)</p>${statRows(from,end)}</div>
     ${pending.length?`<div class="section-title spaced"><h2>À confirmer</h2><span class="status status-idee">${pending.length} à organiser</span></div><div class="card event-list">${rowsHtml(pending)}</div>`:''}</section></div>`;
@@ -769,13 +774,13 @@ function weekGrid(period,events) {
   for(let key=period.from;key<=period.to;key=shiftDay(key,1)){
     const marks=events.filter(e=>covers(e,key)), duo=togetherMinutes(key);
     html+=`<article class="week-day ${key===selDay?'chosen':''} ${key===todayKey()?'current':''}"><button class="week-date" data-act="day" data-arg="${key}" aria-label="${fmtLong(key)}"><span>${cap(fmtDate(key,{weekday:'short'}))}</span><b>${+key.slice(8)}</b>${duo?icon('heart',15,'solid'):''}</button><div class="week-body">${holiday(key)?'<p class="holiday-text">'+esc(holiday(key))+'</p>':''}
-    ${marks.length?rowsHtml(marks,key):'<p class="muted small">Aucun événement</p>'}<div class="week-tracks">${dayTracks(key)}</div></div><button class="icon-btn week-add" data-act="new" data-arg="${key}" aria-label="Ajouter le ${fmtLong(key)}">${icon('plus',18)}</button></article>`;
+    ${marks.length?rowsHtml(marks,key):'<p class="muted small">Aucun événement</p>'}<div class="week-tracks">${dayTracks(key)}</div></div>${canEdit()?`<button class="icon-btn week-add" data-act="new" data-arg="${key}" aria-label="Ajouter le ${fmtLong(key)}">${icon('plus',18)}</button>`:''}</article>`;
   }
   return '<div class="week-grid">'+html+'</div>';
 }
 function dayDetail() {
   const key=selDay, list=dayEvents(key).filter(applies), duo=togetherRanges(key);
-  return `<aside class="card day-detail"><div class="detail-heading"><div><span class="eyebrow">Journée sélectionnée</span><h2>${fmtLong(key)}</h2></div><button class="icon-btn" data-act="new" data-arg="${key}" aria-label="Ajouter ce jour">${icon('plus',19)}</button></div>
+  return `<aside class="card day-detail"><div class="detail-heading"><div><span class="eyebrow">Journée sélectionnée</span><h2>${fmtLong(key)}</h2></div>${canEdit()?`<button class="icon-btn" data-act="new" data-arg="${key}" aria-label="Ajouter ce jour">${icon('plus',19)}</button>`:''}</div>
     ${holiday(key)?'<p class="holiday-text">'+esc(holiday(key))+' · jour férié</p>':''}
     <div class="detail-locations">${Object.keys(PEOPLE).map(p=>`<div class="detail-person">${avatar(p,'tiny')}<div><strong>${PEOPLE[p].n}</strong><p>${esc(planLabel(p,key))}</p></div></div>`).join('')}</div>
     ${duo.length?`<div class="together-detail">${icon('heart',17,'solid')}<div><strong>Ensemble · ${fmtDur(togetherMinutes(key))}</strong><small>${duo.map(r=>esc(r.place)+' · '+fmtTime(r.from)+' – '+fmtTime(r.to)).join(' / ')}</small></div></div>`:''}
@@ -834,7 +839,7 @@ function weekendRow(w) {
   const label=fmtDate(w.sat,{day:'numeric',month:'short'})+' – '+fmtDate(w.sun,{day:'numeric',month:'short'}), turn=whoseTurn(), hol=[w.fri,shiftDay(w.sun,1)].map(holiday).find(Boolean);
   const why=w.state==='ensemble'?'Ensemble à '+w.place:w.state==='ailleurs'?w.elsewhere.map(p=>PEOPLE[p].n+' à '+(away(p,w.sat)||away(p,w.sun))).join(', '):w.state==='occupe'?w.busy.map(e=>e.title).join(', '):'Libre'+(hol?' · '+hol:'');
   const go=p=>`<button class="pill ${turn===p?'selected':''}" data-act="prefill" data-arg="${esc(JSON.stringify({type:'visite',who:p,start_date:w.fri,end_date:w.sun,from_place:PEOPLE[p].city,to_place:PEOPLE[otherKey(p)].city,status:'idee'}))}">${avatar(p,'micro')}${PEOPLE[p].n} vient</button>`;
-  return `<div class="plan-row ${w.state}"><button class="plan-main" data-act="jump" data-arg="${w.sat}"><strong>${label}</strong><small>${w.state==='ensemble'?icon('heart',13,'solid')+' ':''}${esc(why)}</small></button>${['libre','occupe'].includes(w.state)?`<div class="pills">${Object.keys(PEOPLE).map(p=>go(otherKey(p))).join('')}</div>`:''}</div>`;
+  return `<div class="plan-row ${w.state}"><button class="plan-main" data-act="jump" data-arg="${w.sat}"><strong>${label}</strong><small>${w.state==='ensemble'?icon('heart',13,'solid')+' ':''}${esc(why)}</small></button>${canEdit()&&['libre','occupe'].includes(w.state)?`<div class="pills">${Object.keys(PEOPLE).map(p=>go(otherKey(p))).join('')}</div>`:''}</div>`;
 }
 function bridgeRow(b) {
   const pays=[...b.pays].map(p=>p==='fr'?'France':'Genève').join(' et '), duo=[...Array(b.days)].some((_,i)=>togetherMinutes(shiftDay(b.a,i))>0);
@@ -878,15 +883,18 @@ function buildLinks() {
 function viewMe() {
   const lien=fluxCode?location.origin+'/api/calendrier/'+fluxCode+'.ics':'', theme=memo.get('theme')||'auto';
   if(!demo&&srv&&fluxCode===undefined){fluxCode=null;srv.flux('GET').then(c=>{fluxCode=c||'';if(tab==='me')render();}).catch(()=>{});}
+  if(!demo&&srv&&canEdit()&&comptes===undefined){comptes=null;srv.comptes().then(l=>{comptes=l;if(tab==='me')render();}).catch(()=>{});}
   const pills=(act,options,current)=>`<div class="pills">${Object.entries(options).map(([k,l])=>`<button class="pill ${k===current?'selected':''}" data-act="${act}" data-arg="${k}" aria-pressed="${k===current}">${PEOPLE[k]?avatar(k,'micro'):''}${l}</button>`).join('')}</div>`;
   return pageHead('Réglages','Votre espace et les options du planning.')+
-    `<div class="settings-grid"><section class="card settings-card"><h2>Cet appareil</h2><div><p class="muted small">Utilisé par</p>${pills('moi',{florian:'Florian',kaoutar:'Kaoutar'},me)}</div><div><p class="muted small">Apparence</p>${pills('theme',THEMES,theme)}</div><p class="muted small">Votre prénom est proposé d’office dans les nouveaux événements.</p></section>
+    `<div class="settings-grid"><section class="card settings-card"><h2>Cet appareil</h2>${canEdit()?`<div><p class="muted small">Utilisé par</p>${pills('moi',{florian:'Florian',kaoutar:'Kaoutar'},me)}</div>`:''}<div><p class="muted small">Apparence</p>${pills('theme',THEMES,theme)}</div>${canEdit()?'<p class="muted small">Votre prénom est proposé d’office dans les nouveaux événements.</p>':''}</section>
     <section class="card settings-card"><h2>Dans l’agenda du téléphone</h2><p class="muted">Abonnez l’agenda de votre téléphone au planning : il se met à jour tout seul, et vous y réglez vos rappels.</p>${demo?'<p class="muted small">Disponible une fois connecté.</p>':fluxCode?`<label class="field">Lien d’abonnement<input readonly value="${esc(lien)}"></label><div class="setting-actions"><a class="btn primary" href="${esc(lien.replace(/^https?:/,'webcal:'))}">${icon('cal',18)} iPhone ou Mac</a><button class="btn" data-act="copy" data-arg="${esc(lien)}">${icon('copy',18)} Copier</button><button class="btn danger" data-act="flux-off">Couper</button></div><p class="muted small">Google Agenda, sur ordinateur : Autres agendas, +, À partir de l’URL, puis collez le lien. Ce lien donne accès au planning sans mot de passe, gardez-le pour vous.</p>`:`<button class="btn" data-act="flux-on">${icon('cal',18)} Créer mon lien</button>`}</section>
     <section class="card settings-card"><h2>Synchronisation</h2>${syncBadge()}<p class="muted">${demo?'Les modifications de la démonstration sont enregistrées localement.':online?'Les changements de l’un apparaissent chez l’autre en moins d’une minute.':'Le planning gardé sur l’appareil reste visible hors ligne ; pour le modifier, il faut une connexion.'}</p><button class="btn" data-act="reload">${icon('refresh',18)} Actualiser</button></section>
-    ${demo?'':`<section class="card settings-card"><h2>Inviter ou changer de mot de passe</h2><p class="muted">Créez un lien, valable 7 jours et une seule fois. La personne y choisit son mot de passe. Avec une adresse déjà connue, il remplace l’ancien mot de passe et déconnecte ses autres appareils.</p>${invite?`<label class="field">Lien à envoyer<input readonly value="${esc(invite)}"></label><button class="btn" data-act="partager">Copier ou envoyer</button>`:'<button class="btn" data-act="inviter">Créer un lien</button>'}</section>`}
-    <section class="card settings-card"><h2>Vos données</h2><p class="muted">Gardez une copie du planning, ou remettez les événements manquants à partir d’une copie. Rien n’est effacé.</p><div class="setting-actions"><button class="btn" data-act="export">${icon('down',18)} Sauvegarder</button><label class="btn file-btn">${icon('refresh',18)} Restaurer<input type="file" id="restore" accept=".json,application/json"></label><button class="btn" data-act="ics">${icon('cal',18)} Fichier .ics</button></div></section>
+    ${demo||!canEdit()?'':`<section class="card settings-card"><h2>Qui a accès</h2><div class="access-list">${(comptes||[]).map(c=>`<div class="access-row"><strong>${esc(c.email)}</strong>${c.id===user.id?'<small class="muted">Vous · peut tout modifier</small>':`<div class="pills">${[['complet','Peut tout modifier'],['lecture','Lecture seule']].map(([r,l])=>`<button class="pill ${c.role===r?'selected':''}" data-act="droits" data-arg="${esc(c.id+'|'+r)}" aria-pressed="${c.role===r}">${l}</button>`).join('')}<button class="icon-btn quiet" data-act="retirer" data-arg="${esc(c.id)}" aria-label="Retirer l’accès de ${esc(c.email)}">${icon('close',17)}</button></div>`}</div>`).join('')||'<p class="muted small">Chargement…</p>'}</div>
+      <h3>Inviter quelqu’un</h3>${invite?`<label class="field">${inviteRole==='lecture'?'Lien en lecture seule':'Lien avec tous les droits'}, à envoyer<input readonly value="${esc(invite)}"></label><div class="setting-actions"><button class="btn primary" data-act="partager">${icon('share',18)} Copier ou envoyer</button><button class="btn" data-act="autre-lien">Autre lien</button></div>`:`<div class="setting-actions"><button class="btn" data-act="inviter" data-arg="complet">Peut tout modifier</button><button class="btn" data-act="inviter" data-arg="lecture">Lecture seule</button></div>`}
+      <p class="muted small">Le lien sert une seule fois, pendant 7 jours. La personne y choisit son adresse et son mot de passe. Mot de passe oublié ? Un nouveau lien, avec la même adresse et les mêmes droits, le remplace.</p></section>`}
+    <section class="card settings-card"><h2>Vos données</h2><p class="muted">${canEdit()?'Gardez une copie du planning, ou remettez les événements manquants à partir d’une copie. Rien n’est effacé.':'Gardez une copie du planning.'}</p><div class="setting-actions"><button class="btn" data-act="export">${icon('down',18)} Sauvegarder</button>${canEdit()?`<label class="btn file-btn">${icon('refresh',18)} Restaurer<input type="file" id="restore" accept=".json,application/json"></label>`:''}<button class="btn" data-act="ics">${icon('cal',18)} Fichier .ics</button></div></section>
     <section class="card settings-card"><h2>Installer « À deux »</h2><p class="muted">iPhone : bouton Partager, puis « Sur l’écran d’accueil ». Android : menu du navigateur, puis « Installer l’application ».</p>${demo?'<button class="btn" data-act="reset-demo">Réinitialiser la démo</button>':''}</section>
-    <section class="card settings-card"><h2>Compte</h2><div class="setting-line">${avatar('florian')}${avatar('kaoutar')}<div><strong>Florian & Kaoutar</strong><p class="muted small">${esc(user.email)}</p></div></div><button class="btn danger" data-act="logout">${icon('out',18)} ${demo?'Quitter la démo':'Se déconnecter'}</button></section></div>`;
+    <section class="card settings-card"><h2>Compte</h2><div class="setting-line">${avatar('florian')}${avatar('kaoutar')}<div><strong>Florian & Kaoutar</strong><p class="muted small">${esc(user.email)}${canEdit()?'':' · lecture seule'}</p></div></div><button class="btn danger" data-act="logout">${icon('out',18)} ${demo?'Quitter la démo':'Se déconnecter'}</button></section></div>`;
 }
 function downloadFile(content,name,mime){
   const a=document.createElement('a'), url=URL.createObjectURL(new Blob([content],{type:mime}));
@@ -933,7 +941,18 @@ async function restore(file) {
 }
 
 /* ===================== Formulaire événement ===================== */
+/* Fiche d'un événement pour un compte en lecture seule. */
+function viewEvent(id,date) {
+  const stored=EV.find(x=>String(x.id)===String(id)); if(!stored) return toast('Événement introuvable.');
+  const span=Math.max(0,dayDiff(stored.start_date,lastDay(stored))), e=date&&repeatOf(stored)!=='none'?{...stored,start_date:date,end_date:stored.end_date?shiftDay(date,span):null}:stored, move=isMove(e);
+  const hours=(a,b)=>[hm(a)&&'départ '+fmtTime(hm(a)),hm(b)&&'arrivée '+fmtTime(hm(b))].filter(Boolean).join(', ');
+  const lines=[['Quand',evWhen(e)],['Qui',peopleText(e)],['Trajet',move?[e.from_place,e.to_place].filter(Boolean).join(' → '):''],['Aller',move?hours(e.out_dep,e.out_arr):''],['Retour',move&&e.end_date?hours(e.ret_dep,e.ret_arr):''],['Lieu',move?'':e.location],['Répétition',repeatOf(e)==='none'?'':seriesText(e)],['Statut',STATUS[e.status]||''],['Réservation',e.booking],['Prix',+e.price?money(+e.price):''],['Notes',e.notes]].filter(x=>x[1]);
+  formBusy=false; formDirty=false;
+  $('dlg').innerHTML=`<div class="event-form"><header class="dialog-header"><div>${typeBadge(e)}<h2 class="view-title">${esc(e.title)}</h2></div><button type="button" class="icon-btn" data-act="close" aria-label="Fermer">${icon('close',22)}</button></header><div class="dialog-body"><dl class="view-list">${lines.map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></div></div>`;
+  $('dlg').showModal();
+}
 function openEvent(id,date,initialType,preset={}) {
+  if(!canEdit()) return id?viewEvent(id,date):undefined;
   const stored=id?EV.find(x=>String(x.id)===String(id)):null;
   if(id&&!stored)return toast('Événement introuvable.');
   const e=stored||{title:'',who:filter!=='all'?filter:me||'florian',type:initialType||'visite',start_date:date||todayKey(),end_date:'',from_place:'',to_place:'',status:'decide',comes:'none',notes:'',recurrence:initialType==='anniversaire'?'yearly':'none',...preset};
@@ -1091,12 +1110,18 @@ const ACTIONS={
     try{localStorage.removeItem(accountKey());localStorage.removeItem('ev_cache');}catch{}
     useSession(null);
   }},
-  inviter:async()=>{try{invite=location.origin+location.pathname+'#invitation='+await srv.inviter();render();}catch(e){toast(e.code?e.message:'Connexion indisponible. Réessayez.');}},
+  droits:async a=>{const [id,role]=a.split('|'),c=comptes?.find(x=>x.id===id);if(!c||c.role===role)return;
+    if(!confirm(role==='lecture'?c.email+' pourra seulement regarder le planning. Continuer ?':c.email+' pourra tout modifier, y compris les accès. Continuer ?'))return;
+    try{await srv.droits(id,role);comptes=await srv.comptes();render();toast('Accès modifié.');}catch(e){toast(problem(e));}},
+  retirer:async id=>{const c=comptes?.find(x=>x.id===id);if(!c||!confirm('Retirer l’accès de '+c.email+' ? Ses appareils seront déconnectés. Le planning ne change pas.'))return;
+    try{await srv.droits(id);comptes=await srv.comptes();render();toast('Accès retiré.');}catch(e){toast(problem(e));}},
+  'autre-lien':()=>{invite='';render();},
+  inviter:async role=>{try{const code=await srv.inviter(role);inviteRole=role;invite=location.origin+location.pathname+'#invitation='+code;render();}catch(e){toast(e.code?e.message:'Connexion indisponible. Réessayez.');}},
   partager:async()=>{try{if(navigator.share)await navigator.share({title:'À deux',url:invite});else{await navigator.clipboard.writeText(invite);toast('Lien copié.');}}catch(e){if(e?.name!=='AbortError')toast('Copie impossible : sélectionnez le lien à la main.');}},
   'reset-demo':()=>{if(confirm('Réinitialiser toutes les données fictives ?')){setEvents(demoEvents());writeLocal(demoKey,EV);render();}},
 };
 function go(k) {
-  const same=tab===k; tab=k;
+  const same=tab===k; tab=k; if(k==='me'&&!same)comptes=undefined;
   if(!same) window.history?.pushState?.(null,'',window.location.pathname+window.location.search+(k==='home'?'':'#'+k));
   render(); window.scrollTo?.(0,0);
 }

@@ -60,23 +60,28 @@ let pret;
 async function installer(db) {
   await db.batch(TABLES.map(t => db.prepare(t)));
   const la = new Set((await db.prepare('pragma table_info(evenements)').all()).results.map(c => c.name));
-  for (const n of [...AJOUTS, 'updated_by']) if (!la.has(n)) {
-    try { await db.prepare(`alter table evenements add column ${n} text`).run(); }
+  const manque = [...AJOUTS, 'updated_by'].filter(n => !la.has(n)).map(n => ['evenements', n]);
+  // Droits : vide ou « complet » = tout modifier, « lecture » = regarder seulement.
+  for (const t of ['comptes', 'invitations']) if (!(await db.prepare(`pragma table_info(${t})`).all()).results.some(c => c.name === 'role')) manque.push([t, 'role']);
+  for (const [t, n] of manque) {
+    try { await db.prepare(`alter table ${t} add column ${n} text`).run(); }
     catch (e) { if (!/duplicate column/i.test(e.message)) throw e; } // deux démarrages en même temps
   }
 }
+const roleDe = r => r === 'lecture' ? 'lecture' : 'complet';
 const preparer = db => pret ||= installer(db).catch(e => { pret = null; throw e; });
 
 async function ouvrir(db, compte) {
   const j = alea(); await db.batch([
     db.prepare('delete from sessions where fin < ?').bind(Date.now()),
     db.prepare('insert into sessions values (?, ?, ?)').bind(await sha(j), compte.id, Date.now() + DUREE)]);
-  return rep({ user: { id: compte.id, email: compte.email } }, 200, { 'set-cookie': temoin(j, DUREE / 1000) });
+  return rep({ user: { id: compte.id, email: compte.email, role: roleDe(compte.role) } }, 200, { 'set-cookie': temoin(j, DUREE / 1000) });
 }
 const jetonDe = q => (q.headers.get('cookie') || '').match(/(?:^|;\s*)ad_session=([0-9a-f]{64})/)?.[1];
 async function qui(db, q) {
   const j = jetonDe(q); if (!j) return null;
-  return db.prepare('select c.id, c.email from sessions s join comptes c on c.id = s.compte where s.jeton = ? and s.fin > ?').bind(await sha(j), Date.now()).first();
+  const c = await db.prepare('select c.id, c.email, c.role from sessions s join comptes c on c.id = s.compte where s.jeton = ? and s.fin > ?').bind(await sha(j), Date.now()).first();
+  return c && { ...c, role: roleDe(c.role) };
 }
 // Essais limités par quart d’heure : 8 par adresse e-mail, 30 par adresse internet.
 async function essai(db, cle, max = 8) {
@@ -84,7 +89,7 @@ async function essai(db, cle, max = 8) {
   if (e && e.fin > t && e.n >= max) throw new Refus('Trop d’essais. Réessayez dans un quart d’heure.', 429);
   await db.prepare('insert into essais values (?1, 1, ?2) on conflict(cle) do update set n = case when fin > ?3 then n + 1 else 1 end, fin = case when fin > ?3 then fin else ?2 end').bind(cle, t + 900000, t).run();
 }
-const poser = async (db, id, email, cle) => { const sel = alea(16); await db.prepare('insert into comptes values (?, ?, ?, ?, ?) on conflict(email) do update set sel = excluded.sel, empreinte = excluded.empreinte').bind(id, email, sel, await sha(sel + cle), Date.now()).run(); return db.prepare('select id, email from comptes where email = ?').bind(email).first(); };
+const poser = async (db, id, email, cle, role) => { const sel = alea(16); await db.prepare('insert into comptes (id, email, sel, empreinte, cree, role) values (?, ?, ?, ?, ?, ?) on conflict(email) do update set sel = excluded.sel, empreinte = excluded.empreinte, role = excluded.role').bind(id, email, sel, await sha(sel + cle), Date.now(), roleDe(role)).run(); return db.prepare('select id, email, role from comptes where email = ?').bind(email).first(); };
 
 async function reprise(db, jeton, cle, aller) {
   const h = { apikey: ANCIENNE_CLE, authorization: 'Bearer ' + jeton };
@@ -125,9 +130,12 @@ export async function repondre(q, env, aller = fetch) {
     if (route === 'POST /api/rejoindre') {
       await essai(db, 'i:' + (q.headers.get('cf-connecting-ip') || ''), 30);
       const e = mail(c.email), cle = cleOk(c.cle), code = await sha(String(c.code || ''));
+      const lien = await db.prepare('select role from invitations where code = ? and fin > ?').bind(code, Date.now()).first();
+      // Un lien de lecture ne doit jamais servir à prendre le compte de quelqu'un qui a tous les droits.
+      if (lien?.role === 'lecture') { const la = await db.prepare('select role from comptes where email = ?').bind(e).first(); if (la && roleDe(la.role) !== 'lecture') throw new Refus('Cette adresse a déjà un compte. Utilisez une autre adresse.', 403); }
       const i = await db.prepare('delete from invitations where code = ? and fin > ? returning code').bind(code, Date.now()).first();
       if (!i) throw new Refus('Ce lien a déjà servi ou n’est plus valable.', 403);
-      const k = await poser(db, crypto.randomUUID(), e, cle);
+      const k = await poser(db, crypto.randomUUID(), e, cle, lien.role);
       await db.prepare('delete from sessions where compte = ?').bind(k.id).run(); // nouveau mot de passe : les anciens appareils sont déconnectés
       return ouvrir(db, k);
     }
@@ -140,13 +148,24 @@ export async function repondre(q, env, aller = fetch) {
     const moi = await qui(db, q); if (route === 'GET /api/moi') return rep({ user: moi });
     if (route === 'POST /api/sortir') { const j = jetonDe(q); if (j) await db.prepare('delete from sessions where jeton = ?').bind(await sha(j)).run(); return rep({ ok: true }, 200, { 'set-cookie': temoin('', 0) }); }
     if (!moi) throw new Refus('Reconnectez-vous.', 401);
-    if (route === 'POST /api/invitation') { const code = alea(24); await db.batch([db.prepare('delete from invitations where fin < ?').bind(Date.now()), db.prepare('insert into invitations values (?, ?, ?)').bind(await sha(code), moi.id, Date.now() + 7 * JOUR)]); return rep({ code }); }
+    if (moi.role === 'lecture' && p !== '/api/flux' && (m !== 'GET' || p.startsWith('/api/comptes'))) throw new Refus('Votre accès permet de regarder le planning, pas de le modifier.', 403);
+    if (route === 'GET /api/comptes') return rep({ comptes: (await db.prepare('select id, email, role from comptes order by cree').all()).results.map(c => ({ ...c, role: roleDe(c.role) })) });
+    const autre = p.match(/^\/api\/comptes\/([\w-]{1,64})$/)?.[1];
+    if (autre && (m === 'PUT' || m === 'DELETE')) {
+      if (autre === moi.id) throw new Refus('Vous ne pouvez pas changer votre propre accès.', 403); // il reste toujours quelqu'un avec tous les droits
+      const role = parmi(['lecture', 'complet'])(c.role); if (m === 'PUT' && !role) throw new Refus('Demande invalide.');
+      const l = [db.prepare('delete from invitations where par = ?').bind(autre)];
+      if (m === 'PUT') l.push(db.prepare('update comptes set role = ? where id = ?').bind(role, autre));
+      else l.push(...['delete from sessions where compte = ?', 'delete from flux where compte = ?', 'delete from comptes where id = ?'].map(x => db.prepare(x).bind(autre)));
+      await db.batch(l); return rep({ ok: true });
+    }
+    if (route === 'POST /api/invitation') { const code = alea(24), role = roleDe(c.role); await db.batch([db.prepare('delete from invitations where fin < ?').bind(Date.now()), db.prepare('insert into invitations (code, par, fin, role) values (?, ?, ?, ?)').bind(await sha(code), moi.id, Date.now() + 7 * JOUR, role)]); return rep({ code, role }); }
     if (p === '/api/flux') {
       if (m === 'POST') await db.prepare('insert or ignore into flux values (?, ?, ?)').bind(alea(24), moi.id, Date.now()).run();
       if (m === 'DELETE') await db.prepare('delete from flux where compte = ?').bind(moi.id).run();
       return rep({ code: (await db.prepare('select code from flux where compte = ?').bind(moi.id).first())?.code || null });
     }
-    if (route === 'GET /api/version') return rep({ v: +((await db.prepare(`select v from etat where k = 'version'`).first())?.v || 0) });
+    if (route === 'GET /api/version') return rep({ v: +((await db.prepare(`select v from etat where k = 'version'`).first())?.v || 0), role: moi.role });
     if (route === 'GET /api/evenements') { const [v, l] = await db.batch([db.prepare(`select v from etat where k = 'version'`), db.prepare('select * from evenements order by start_date, id')]); return rep({ v: +(v.results[0]?.v || 0), rows: l.results }); }
     if (route === 'POST /api/evenements') { const id = crypto.randomUUID(); await db.batch([ajout(db, id, propre(c), moi.id, new Date().toISOString()), monter(db)]); return rep({ id }); }
     const id = p.match(/^\/api\/evenements\/([\w-]{1,64})$/)?.[1];

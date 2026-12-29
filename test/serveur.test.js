@@ -21,7 +21,7 @@ if (process.argv[1].endsWith('serveur.test.js')) {
     create table invitations (code text primary key, par text not null, fin integer not null);
     insert into evenements (id,title,who,type,start_date,status,comes,updated_at) values ('v1','Ancien','florian','visite','2027-01-09','decide','none','2026-12-29T10:00:00.000Z')`);
   const hex = b => Buffer.from(b).toString('hex'), sha = async t => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)));
-  const inviter = async c => DB.sql.prepare('insert into invitations values (?,?,?)').run(await sha(c), 'x', Date.now() + 1e6);
+  const inviter = async c => DB.sql.prepare('insert into invitations (code, par, fin) values (?,?,?)').run(await sha(c), 'x', Date.now() + 1e6);
   const appel = async (m, chemin, corps, cookie) => { const r = await repondre(new Request('https://x.test/api/' + chemin, { method: m, headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) }, ...(m === 'GET' ? {} : { body: JSON.stringify(corps || {}) }) }), { DB }); const t = await r.text(); return { s: r.status, t, d: t[0] === '{' ? JSON.parse(t) : null, cookie: r.headers.get('set-cookie')?.split(';')[0] }; };
   const ok = (l, a, b) => { assert.deepEqual(a, b, l); console.log('ok ' + l); };
 
@@ -45,5 +45,24 @@ if (process.argv[1].endsWith('serveur.test.js')) {
   await appel('DELETE', 'flux', {}, a); ok('Abonnement coupé', (await appel('GET', 'calendrier/' + code + '.ics')).s, 404);
   await inviter('trois'); await appel('POST', 'rejoindre', { code: 'trois', email: 'a@x.fr', cle: 'c'.repeat(64) });
   ok('Nouveau mot de passe : ancien appareil déconnecté', (await appel('GET', 'evenements', null, a)).s, 401);
+  /* ---------- lecture seule ---------- */
+  const chef = (await appel('POST', 'entrer', { email: 'a@x.fr', cle: 'c'.repeat(64) })).cookie;
+  const lien = async role => (await appel('POST', 'invitation', { role }, chef)).d.code;
+  const l1 = await lien('lecture');
+  ok('Un lien de lecture ne prend pas un compte complet', [(await appel('POST', 'rejoindre', { code: l1, email: 'b@x.fr', cle: 'd'.repeat(64) })).s, (await appel('GET', 'version', null, b)).s], [403, 200]);
+  const j = await appel('POST', 'rejoindre', { code: l1, email: 'maman@x.fr', cle: 'd'.repeat(64) }), mere = j.cookie;
+  ok('Compte en lecture seule créé', [j.d.user.role, (await appel('GET', 'moi', null, mere)).d.user.role], ['lecture', 'lecture']);
+  const avant = JSON.stringify((await appel('GET', 'evenements', null, chef)).d);
+  ok('Elle voit tout le planning', JSON.stringify((await appel('GET', 'evenements', null, mere)).d), avant);
+  const essais = []; for (const [m, c] of [['POST', 'evenements'], ['PUT', 'evenements/' + id], ['DELETE', 'evenements/' + id], ['POST', 'invitation'], ['GET', 'comptes'], ['PUT', 'comptes/' + j.d.user.id], ['DELETE', 'comptes/' + j.d.user.id]]) essais.push((await appel(m, c, { ...ev, role: 'complet' }, mere)).s);
+  ok('Elle ne peut rien ajouter, modifier, supprimer ni inviter', [essais, JSON.stringify((await appel('GET', 'evenements', null, chef)).d)], [Array(7).fill(403), avant]);
+  const liste = (await appel('GET', 'comptes', null, chef)).d.comptes, moi = liste.find(x => x.email === 'a@x.fr').id;
+  ok('Liste des accès, sans donnée secrète', liste.map(x => Object.keys(x).join() + ':' + x.role), ['id,email,role:complet', 'id,email,role:complet', 'id,email,role:lecture']);
+  ok('Personne ne change son propre accès', (await appel('PUT', 'comptes/' + moi, { role: 'lecture' }, chef)).s, 403);
+  await appel('PUT', 'comptes/' + j.d.user.id, { role: 'complet' }, chef); ok('Droits complets donnés', (await appel('POST', 'evenements', ev, mere)).s, 200);
+  await appel('PUT', 'comptes/' + j.d.user.id, { role: 'lecture' }, chef); ok('Puis repris', (await appel('POST', 'evenements', ev, mere)).s, 403);
+  const k = (await appel('POST', 'rejoindre', { code: await lien('complet'), email: 'k@x.fr', cle: 'e'.repeat(64) }));
+  ok('Invitation avec tous les droits', [k.d.user.role, (await appel('POST', 'evenements', ev, k.cookie)).s, (await appel('GET', 'comptes', null, k.cookie)).s], ['complet', 200, 200]);
+  await appel('DELETE', 'comptes/' + j.d.user.id, {}, chef); ok('Accès retiré : déconnectée tout de suite', (await appel('GET', 'evenements', null, mere)).s, 401);
   console.log('Tests serveur passés');
 }

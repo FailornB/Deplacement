@@ -25,8 +25,9 @@ Pour installer l'application : iPhone, Partager → Sur l'écran d'accueil ; And
 ## Comptes
 
 - Un compte de l'ancienne base est repris à la première connexion, avec le même mot de passe, tant que l'ancien projet Supabase est actif. Les événements ont été repris à la toute première connexion.
-- Ensuite : Réglages → Inviter, qui crée un lien valable 7 jours et une seule fois. Il sert à ajouter quelqu'un ou à changer un mot de passe oublié.
-- Tous les comptes voient et modifient tout le planning.
+- Ensuite : Réglages → Qui a accès → Inviter quelqu'un, qui crée un lien valable 7 jours et une seule fois, avec le niveau choisi. Il sert à ajouter quelqu'un ou à changer un mot de passe oublié.
+- Deux niveaux d'accès, vérifiés par le serveur : « peut tout modifier » et « lecture seule » (voit tout, n'ajoute, ne modifie et ne supprime rien, n'invite personne). Réglages → Qui a accès permet de changer un niveau ou de retirer quelqu'un. Personne ne peut changer son propre accès.
+- Aperçu de la lecture seule avec des données fictives : `?demo=1&lecture=1`.
 - Le mot de passe ne quitte pas l'appareil : le navigateur en tire une clé (PBKDF2, 310 000 tours), et le serveur ne garde qu'une empreinte salée. La session est un cookie illisible par la page, valable 180 jours.
 
 ## Développement

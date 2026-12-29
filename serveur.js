@@ -33,7 +33,14 @@
       }
     },
     rejoindre: async (code, email, passe) => garde((await appel('POST', 'rejoindre', { code, email, cle: await cle(email, passe) })).user),
-    inviter: async () => (await appel('POST', 'invitation')).code,
+    inviter: async role => {
+      const r = await appel('POST', 'invitation', { role });
+      if ((r.role || 'complet') !== role) throw Object.assign(new Error('Le serveur se met à jour. Réessayez dans une minute.'), { code: 503 });
+      return r.code;
+    },
+    comptes: async () => (await appel('GET', 'comptes')).comptes,
+    droits: (id, role) => appel(role ? 'PUT' : 'DELETE', 'comptes/' + encodeURIComponent(id), role ? { role } : {}),
+    garder: garde,
     sortir: async () => { await appel('POST', 'sortir'); garde(null); },
     version: () => appel('GET', 'version'),
     lire: () => appel('GET', 'evenements'),

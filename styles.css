@@ -417,3 +417,15 @@ dialog::backdrop{background:#101a35a0;backdrop-filter:blur(2px)}
   .alert-list,.plan-list{padding:0 11px}.dialog-tools .pill{min-height:38px}
   .toast{width:calc(100% - 24px)}
 }
+/* ---------- Accès et lecture seule ---------- */
+.access-list{width:100%}
+.access-row{display:grid;gap:4px;padding:11px 0;border-bottom:1px solid var(--line)}
+.access-row:last-child{border-bottom:0}
+.access-row strong{font-size:.9rem;overflow-wrap:anywhere}
+.access-row .pills{margin-top:3px;align-items:center}
+.view-title{margin-top:9px;overflow-wrap:anywhere}
+.view-list{margin:0;padding-top:6px}
+.view-list>div{display:grid;grid-template-columns:104px minmax(0,1fr);gap:12px;padding:11px 0;border-bottom:1px solid var(--line)}
+.view-list>div:last-child{border-bottom:0}
+.view-list dt{color:var(--muted);font-size:.84rem}
+.view-list dd{margin:0;font-weight:550;overflow-wrap:anywhere;white-space:pre-line}
